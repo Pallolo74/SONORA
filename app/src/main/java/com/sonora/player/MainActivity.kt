@@ -1,0 +1,138 @@
+package com.sonora.player
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    private val vm: PlayerViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { SonoraTheme { SonoraApp(vm) } }
+    }
+}
+
+@Composable
+fun SonoraApp(vm: PlayerViewModel) {
+    val ctx = LocalContext.current
+    val audioPerm =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+    val toAsk = remember {
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(audioPerm, Manifest.permission.POST_NOTIFICATIONS)
+        else arrayOf(audioPerm)
+    }
+
+    var granted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, audioPerm) == PackageManager.PERMISSION_GRANTED)
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        granted = r[audioPerm] == true
+    }
+
+    LaunchedEffect(granted) { if (granted) vm.loadLibrary() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.updatePosition()
+            delay(500)
+        }
+    }
+
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = showPlayer) { showPlayer = false }
+    BackHandler(enabled = !showPlayer && openAlbum != null) { openAlbum = null }
+
+    val snackbar = remember { SnackbarHostState() }
+    val notice = vm.notice
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            snackbar.showSnackbar(notice)
+            vm.notice = null
+        }
+    }
+
+    if (!granted) {
+        PermissionScreen { launcher.launch(toAsk) }
+        return
+    }
+
+    if (showPlayer && vm.currentTrack != null) {
+        PlayerScreen(vm) { showPlayer = false }
+        LookupHost(vm)
+        return
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Column {
+                if (vm.currentTrack != null) MiniPlayer(vm) { showPlayer = true }
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { tab = 0; openAlbum = null },
+                        icon = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
+                        label = { Text("Brani") },
+                    )
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        icon = { Icon(Icons.Filled.Album, contentDescription = null) },
+                        label = { Text("Album") },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
+            val album = openAlbum
+            when {
+                tab == 0 -> SongsScreen(vm)
+                album != null -> AlbumDetailScreen(vm, album) { openAlbum = null }
+                else -> AlbumsScreen(vm) { openAlbum = it }
+            }
+        }
+    }
+    LookupHost(vm)
+}
