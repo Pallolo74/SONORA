@@ -7,6 +7,21 @@ object Library {
     private const val UNKNOWN = "<unknown>"
     const val UNKNOWN_ARTIST = "Artista sconosciuto"
     const val UNKNOWN_ALBUM = "Senza album"
+    const val VARIOUS_ARTISTS = "Artisti vari"
+
+    /** Raggruppa gli album per autore. Gli album con artisti diversi finiscono in "Artisti vari". */
+    fun groupArtists(albums: List<AlbumGroup>): List<ArtistGroup> {
+        return albums.groupBy { it.artist.trim().lowercase() }
+            .map { (key, list) ->
+                ArtistGroup(key, list.first().artist, list.sortedBy { it.name.lowercase() })
+            }
+            .sortedWith(
+                compareBy(
+                    { it.name == UNKNOWN_ARTIST || it.name == VARIOUS_ARTISTS },
+                    { it.name.lowercase() },
+                )
+            )
+    }
 
     fun load(context: Context, store: MetadataStore): List<Track> {
         val out = ArrayList<Track>()
@@ -33,7 +48,7 @@ object Library {
                 var album = c.getString(3) ?: ""
                 val albumId = c.getLong(4)
                 val duration = c.getLong(5)
-                val trackNo = c.getInt(6) % 1000
+                var trackNo = c.getInt(6) % 1000
                 var year = c.getInt(7)
                 val display = c.getString(8) ?: ""
                 val base = display.substringBeforeLast('.')
@@ -42,6 +57,7 @@ object Library {
                 var artistMissing = artist.isBlank() || artist == UNKNOWN
                 var albumMissing = album.isBlank() || album == UNKNOWN
                 var cover: String? = null
+                var albumArtist: String? = null
 
                 val ov = store.get(id)
                 if (ov != null) {
@@ -49,8 +65,11 @@ object Library {
                     ov.artist?.let { artist = it; artistMissing = false }
                     ov.album?.let { album = it; albumMissing = false }
                     ov.year?.let { year = it }
+                    ov.trackNo?.let { trackNo = it }
+                    albumArtist = ov.albumArtist
                     cover = ov.coverPath
                 }
+                if (albumArtist == null && !artistMissing) albumArtist = artist
 
                 if (titleMissing) title = base.replace('_', ' ').ifBlank { "Brano senza titolo" }
                 if (artistMissing) artist = UNKNOWN_ARTIST
@@ -62,6 +81,7 @@ object Library {
                         uri = android.content.ContentUris.withAppendedId(m, id),
                         title = title,
                         artist = artist,
+                        albumArtist = albumArtist,
                         album = album,
                         albumId = albumId,
                         durationMs = duration,
@@ -82,10 +102,10 @@ object Library {
         val groups = tracks.groupBy { if (it.albumMissing) "" else it.album.trim().lowercase() }
         return groups.map { (key, list) ->
             val sorted = list.sortedWith(compareBy({ if (it.trackNo == 0) Int.MAX_VALUE else it.trackNo }, { it.title.lowercase() }))
-            val artists = sorted.filter { !it.artistMissing }.map { it.artist }.distinct()
+            val artists = sorted.mapNotNull { it.albumArtist }.distinct()
             val artist = when {
                 artists.size == 1 -> artists[0]
-                artists.size > 1 -> "Artisti vari"
+                artists.size > 1 -> VARIOUS_ARTISTS
                 else -> UNKNOWN_ARTIST
             }
             AlbumGroup(key, if (key.isEmpty()) UNKNOWN_ALBUM else sorted.first { !it.albumMissing }.album, artist, sorted)

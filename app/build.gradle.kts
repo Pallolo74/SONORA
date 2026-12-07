@@ -11,8 +11,18 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+    }
+
+    // Firma fissa: ogni APK compilato da GitHub può aggiornare quello già installato.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("sonora-debug.jks")
+            storePassword = "android"
+            keyAlias = "sonora"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

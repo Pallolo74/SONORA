@@ -17,6 +17,8 @@ class MetadataStore(context: Context) {
         val album: String? = null,
         val year: Int? = null,
         val coverPath: String? = null,
+        val albumArtist: String? = null,
+        val trackNo: Int? = null,
     )
 
     private val file = File(context.filesDir, "overrides.json")
@@ -35,6 +37,8 @@ class MetadataStore(context: Context) {
                         album = o.optString("album").ifEmpty { null },
                         year = if (o.has("year")) o.optInt("year") else null,
                         coverPath = o.optString("cover").ifEmpty { null }?.takeIf { File(it).exists() },
+                        albumArtist = o.optString("albumArtist").ifEmpty { null },
+                        trackNo = if (o.has("trackNo")) o.optInt("trackNo") else null,
                     )
                 }
             }
@@ -61,6 +65,8 @@ class MetadataStore(context: Context) {
             o.album?.let { j.put("album", it) }
             o.year?.let { j.put("year", it) }
             o.coverPath?.let { j.put("cover", it) }
+            o.albumArtist?.let { j.put("albumArtist", it) }
+            o.trackNo?.let { j.put("trackNo", it) }
             root.put(id.toString(), j)
         }
         val tmp = File(file.parentFile, "overrides.json.tmp")

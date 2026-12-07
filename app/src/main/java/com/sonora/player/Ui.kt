@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -53,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -152,7 +154,7 @@ fun Cover(track: Track?, modifier: Modifier = Modifier, px: Int = 160, radius: D
 }
 
 @Composable
-private fun Header(title: String, subtitle: String? = null, action: @Composable () -> Unit = {}) {
+internal fun Header(title: String, subtitle: String? = null, action: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -230,14 +232,14 @@ fun SongsScreen(vm: PlayerViewModel) {
 }
 
 @Composable
-private fun EmptyNote(text: String) {
+internal fun EmptyNote(text: String) {
     Box(Modifier.fillMaxSize().padding(24.dp)) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun TrackRow(
+internal fun TrackRow(
     t: Track,
     selected: Boolean,
     onClick: () -> Unit,
@@ -281,57 +283,115 @@ private fun TrackRow(
 // ---------------------------------------------------------------- album
 
 @Composable
-fun AlbumsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Header("Album", if (vm.albums.isEmpty()) null else "${vm.albums.size} album")
-        if (vm.albums.isEmpty()) {
-            EmptyNote("Gli album compaiono qui quando la libreria è caricata.")
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                itemsIndexed(vm.albums, key = { _, a -> a.key }) { _, a ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(a.key) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Cover(a.tracks.firstOrNull { it.coverPath != null } ?: a.tracks.first(), Modifier.size(56.dp), px = 200)
-                        Column(Modifier.weight(1f)) {
-                            Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                            Text(
-                                "${a.artist} · ${a.tracks.size} brani",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (a.missingCount > 0) {
-                            Text(
-                                "${a.missingCount} da completare",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-            }
+fun AlbumRow(
+    a: AlbumGroup,
+    onClick: () -> Unit,
+    selecting: Boolean = false,
+    checked: Boolean = false,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (selecting) Checkbox(checked = checked, onCheckedChange = { onClick() })
+        Cover(a.tracks.firstOrNull { it.coverPath != null } ?: a.tracks.first(), Modifier.size(56.dp), px = 200)
+        Column(Modifier.weight(1f)) {
+            Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(
+                "${a.artist} · ${a.tracks.size} brani",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!selecting && a.missingCount > 0) {
+            Text(
+                "${a.missingCount} da completare",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
 
 @Composable
-fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit) {
+fun AlbumsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var showMerge by remember { mutableStateOf(false) }
+    val filtered = remember(vm.albums, query) { vm.albums.filter { albumMatches(it, query) } }
+
+    Column(Modifier.fillMaxSize()) {
+        Header("Album", if (vm.albums.isEmpty()) null else "${filtered.size} album") {
+            if (selecting) {
+                TextButton(onClick = { selecting = false; selected = emptySet() }) { Text("Annulla") }
+                TextButton(enabled = selected.size >= 2, onClick = { showMerge = true }) { Text("Unisci (${selected.size})") }
+            } else if (vm.albums.size >= 2) {
+                TextButton(onClick = { selecting = true }) { Text("Unisci") }
+            }
+        }
+        SearchField(query, { query = it }, "Cerca album, artista o brano")
+        if (selecting) {
+            Text(
+                "Seleziona due o più album da unire. Puoi cercare e selezionare anche album diversi.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        when {
+            vm.albums.isEmpty() -> EmptyNote("Gli album compaiono qui quando la libreria è caricata.")
+            filtered.isEmpty() -> EmptyNote("Nessun risultato per “$query”.")
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(filtered, key = { _, a -> a.key }) { _, a ->
+                    AlbumRow(
+                        a,
+                        selecting = selecting,
+                        checked = a.key in selected,
+                        onClick = {
+                            if (selecting) selected = if (a.key in selected) selected - a.key else selected + a.key
+                            else onOpen(a.key)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showMerge) {
+        val groups = vm.albums.filter { it.key in selected }
+        MergeDialog(
+            groups = groups,
+            onConfirm = { name, artist, coverFrom ->
+                vm.mergeAlbums(groups, name, artist, coverFrom)
+                showMerge = false
+                selecting = false
+                selected = emptySet()
+            },
+            onDismiss = { showMerge = false },
+        )
+    }
+}
+
+@Composable
+fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Unit, onBack: () -> Unit) {
     val album = vm.albums.firstOrNull { it.key == key }
     if (album == null) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
+    var editingAlbum by remember { mutableStateOf(false) }
+    var editingTrack by remember { mutableStateOf<Track?>(null) }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Torna agli album", modifier = Modifier.size(28.dp)) }
+            IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Torna indietro", modifier = Modifier.size(28.dp)) }
             Text("Album", style = MaterialTheme.typography.titleMedium)
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -361,7 +421,7 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit) {
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.playFrom(album.tracks, 0) }) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
@@ -374,10 +434,15 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit) {
                                 Text("Cerca online")
                             }
                         }
+                        OutlinedButton(onClick = { editingAlbum = true }) {
+                            Icon(Icons.Filled.Edit, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Modifica")
+                        }
                     }
                     if (album.unknown) {
                         Text(
-                            "Questi brani non hanno un album. Tocca la lente accanto a un brano per cercarne titolo, artista, album e copertina online.",
+                            "Questi brani non hanno un album. Con Modifica puoi dargli un nome, un artista e una copertina; con la lente accanto a un brano lo cerchi online.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -397,9 +462,34 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit) {
                             Icon(Icons.Filled.Search, contentDescription = "Cerca online le informazioni di ${t.title}", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
+                    IconButton(onClick = { editingTrack = t }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
+            item { Spacer(Modifier.height(16.dp)) }
         }
+    }
+
+    if (editingAlbum) {
+        EditAlbumDialog(
+            album = album,
+            onSave = { name, artist, year, toMissing, coverUri, reset ->
+                editingAlbum = false
+                vm.editAlbum(album.tracks, name, artist, year, toMissing, coverUri, reset, onRekey)
+            },
+            onDismiss = { editingAlbum = false },
+        )
+    }
+    editingTrack?.let { t ->
+        EditTrackDialog(
+            track = t,
+            onSave = { title, artist, albumName, number ->
+                editingTrack = null
+                vm.editTrack(t, title, artist, albumName, number)
+            },
+            onDismiss = { editingTrack = null },
+        )
     }
 }
 

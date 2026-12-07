@@ -2,6 +2,9 @@ package com.sonora.player
 
 import android.app.Application
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -16,6 +19,9 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -25,6 +31,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var tracks by mutableStateOf<List<Track>>(emptyList()); private set
     var albums by mutableStateOf<List<AlbumGroup>>(emptyList()); private set
+    var artists by mutableStateOf<List<ArtistGroup>>(emptyList()); private set
     var loading by mutableStateOf(false); private set
 
     var currentTrack by mutableStateOf<Track?>(null); private set
@@ -75,9 +82,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         val list = withContext(Dispatchers.IO) { Library.load(ctx, store) }
         val groups = withContext(Dispatchers.Default) { Library.groupAlbums(list) }
+        val byArtist = withContext(Dispatchers.Default) { Library.groupArtists(groups) }
         index = list.associateBy { it.mediaId }
         tracks = list
         albums = groups
+        artists = byArtist
         refresh()
     }
 
@@ -142,6 +151,149 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val d = c.duration
         if (d > 0) c.seekTo((d * f.coerceIn(0f, 1f)).toLong())
         updatePosition()
+    }
+
+    // ---------- modifica manuale ----------
+
+    private fun readImageAsJpeg(uri: Uri): ByteArray? {
+        val resolver = getApplication<Application>().contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 1400 || bounds.outHeight / sample > 1400) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        bmp.recycle()
+        return out.toByteArray()
+    }
+
+    /** Copertina attuale di un brano come JPEG, sia essa scaricata, manuale o incorporata nel file. */
+    private fun coverBytesOf(t: Track): ByteArray? {
+        t.coverPath?.let { p -> File(p).takeIf { it.exists() }?.let { return it.readBytes() } }
+        val bmp = CoverCache.load(getApplication<Application>(), t, 800) ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        return out.toByteArray()
+    }
+
+    /**
+     * Modifica a mano un album: nome, artista, anno e copertina, per tutti i suoi brani.
+     * onDone riceve la nuova chiave dell'album, per restare sulla sua pagina.
+     */
+    fun editAlbum(
+        target: List<Track>,
+        name: String,
+        artist: String,
+        year: Int?,
+        artistToMissing: Boolean,
+        coverUri: Uri?,
+        resetCover: Boolean,
+        onDone: (String) -> Unit,
+    ) {
+        val newName = name.trim()
+        val newArtist = artist.trim()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val coverFile = coverUri?.let {
+                        val bytes = readImageAsJpeg(it) ?: throw IOException("Immagine non valida")
+                        store.saveCover("manual|$newName|${System.currentTimeMillis()}", bytes)
+                    }
+                    for (t in target) {
+                        val old = store.get(t.id) ?: MetadataStore.Override()
+                        store.put(
+                            t.id,
+                            old.copy(
+                                album = newName.ifBlank { old.album },
+                                albumArtist = newArtist.ifBlank { old.albumArtist },
+                                artist = if (artistToMissing && t.artistMissing && newArtist.isNotBlank()) newArtist else old.artist,
+                                year = year ?: old.year,
+                                coverPath = when {
+                                    coverFile != null -> coverFile.absolutePath
+                                    resetCover -> null
+                                    else -> old.coverPath
+                                },
+                            ),
+                        )
+                    }
+                    store.save()
+                }
+                reloadNow()
+                notice = "Album aggiornato"
+                onDone(
+                    if (newName.isNotBlank()) newName.lowercase()
+                    else target.firstOrNull()?.let { if (it.albumMissing) "" else it.album.trim().lowercase() } ?: ""
+                )
+            } catch (_: Exception) {
+                notice = "Impossibile salvare: controlla che l'immagine sia valida"
+            }
+        }
+    }
+
+    /** Modifica a mano i dati di un solo brano. I campi lasciati vuoti non cambiano. */
+    fun editTrack(t: Track, title: String, artist: String, album: String, trackNo: Int?) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val old = store.get(t.id) ?: MetadataStore.Override()
+                    store.put(
+                        t.id,
+                        old.copy(
+                            title = title.trim().ifBlank { old.title },
+                            artist = artist.trim().ifBlank { old.artist },
+                            album = album.trim().ifBlank { old.album },
+                            trackNo = trackNo ?: old.trackNo,
+                        ),
+                    )
+                    store.save()
+                }
+                reloadNow()
+                notice = "Brano aggiornato"
+            } catch (_: Exception) {
+                notice = "Impossibile salvare le modifiche"
+            }
+        }
+    }
+
+    /**
+     * Unisce più album in uno solo: tutti i brani prendono il nome e l'artista scelti.
+     * Se copyCoverFrom è indicato, la sua copertina viene applicata a tutti i brani.
+     */
+    fun mergeAlbums(groups: List<AlbumGroup>, targetName: String, albumArtist: String, copyCoverFrom: AlbumGroup?) {
+        val name = targetName.trim()
+        val artist = albumArtist.trim()
+        if (name.isEmpty() || groups.size < 2) return
+        viewModelScope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    val coverFile = copyCoverFrom?.let { g ->
+                        val src = g.tracks.firstOrNull { it.coverPath != null } ?: g.tracks.first()
+                        coverBytesOf(src)?.let { store.saveCover("merge|$name|${System.currentTimeMillis()}", it) }
+                    }
+                    val all = groups.flatMap { it.tracks }
+                    for (t in all) {
+                        val old = store.get(t.id) ?: MetadataStore.Override()
+                        store.put(
+                            t.id,
+                            old.copy(
+                                album = name,
+                                albumArtist = artist.ifBlank { old.albumArtist },
+                                coverPath = coverFile?.absolutePath ?: old.coverPath,
+                            ),
+                        )
+                    }
+                    store.save()
+                    all.size
+                }
+                reloadNow()
+                notice = "Album uniti: $count brani in “$name”"
+            } catch (_: Exception) {
+                notice = "Impossibile unire gli album"
+            }
+        }
     }
 
     // ---------- ricerca online ----------
@@ -210,7 +362,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 var album = old.album
                 var year = old.year
                 var cover = old.coverPath
+                var albumArtist = old.albumArtist
 
+                if (overwrite || t.albumArtist == null) {
+                    val aa = if (st.perTrack) c.artist else detail.artist
+                    if (aa.isNotBlank()) albumArtist = aa
+                }
                 if (overwrite || t.albumMissing) {
                     if (detail.title.isNotBlank()) album = detail.title
                 }
@@ -225,7 +382,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 if (detail.year > 0 && (overwrite || t.year == 0)) year = detail.year
                 if (coverFile != null) cover = coverFile.absolutePath
 
-                store.put(t.id, MetadataStore.Override(title, artist, album, year, cover))
+                store.put(
+                    t.id,
+                    old.copy(title = title, artist = artist, album = album, year = year, coverPath = cover, albumArtist = albumArtist),
+                )
                 changed++
             }
             store.save()

@@ -1,0 +1,451 @@
+package com.sonora.player
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// ---------------------------------------------------------------- utilità
+
+/** Nome artista da mostrare nei campi di testo: vuoto se sconosciuto o "vari". */
+fun editableArtist(a: String): String =
+    if (a == Library.UNKNOWN_ARTIST || a == Library.VARIOUS_ARTISTS) "" else a
+
+fun albumMatches(a: AlbumGroup, q: String): Boolean {
+    val s = q.trim().lowercase()
+    if (s.isEmpty()) return true
+    if (a.name.lowercase().contains(s) || a.artist.lowercase().contains(s)) return true
+    return a.tracks.any { "${it.title} ${it.artist}".lowercase().contains(s) }
+}
+
+fun artistMatches(g: ArtistGroup, q: String): Boolean {
+    val s = q.trim().lowercase()
+    if (s.isEmpty()) return true
+    if (g.name.lowercase().contains(s)) return true
+    return g.albums.any { albumMatches(it, s) }
+}
+
+@Composable
+fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Cancella la ricerca")
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+fun UriPreview(uri: Uri, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var bmp by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(uri) {
+        bmp = withContext(Dispatchers.IO) {
+            try {
+                val o = BitmapFactory.Options().apply { inSampleSize = 8 }
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        bmp?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = "Immagine scelta",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- unione album
+
+@Composable
+fun MergeDialog(
+    groups: List<AlbumGroup>,
+    onConfirm: (name: String, artist: String, coverFrom: AlbumGroup?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val known = groups.filter { !it.unknown }
+    var target by remember { mutableStateOf(known.firstOrNull()) }
+    var name by remember { mutableStateOf(known.firstOrNull()?.name ?: "") }
+    var artist by remember { mutableStateOf(known.firstOrNull()?.let { editableArtist(it.artist) } ?: "") }
+    var useCover by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Unisci album") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "${groups.size} album, ${groups.sumOf { it.tracks.size }} brani. " +
+                        "Nome, artista e copertina scelti qui verranno applicati a tutti i brani.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (known.isNotEmpty()) {
+                    Text("Prendi come base:", fontWeight = FontWeight.Medium)
+                }
+                known.forEach { g ->
+                    val choose = {
+                        target = g
+                        name = g.name
+                        artist = editableArtist(g.artist)
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { choose() }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = target == g, onClick = { choose() })
+                        Column(Modifier.weight(1f)) {
+                            Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${g.artist} · ${g.tracks.size} brani",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nome dell'album finale") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("Artista dell'album") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                target?.let { t ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { useCover = !useCover },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = useCover, onCheckedChange = { useCover = it })
+                        Text("Usa la copertina di “${t.name}” per tutti i brani")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onConfirm(name, artist, if (useCover) target else null) },
+            ) { Text("Unisci") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+// ---------------------------------------------------------------- modifica manuale
+
+@Composable
+fun EditAlbumDialog(
+    album: AlbumGroup,
+    onSave: (name: String, artist: String, year: Int?, artistToMissing: Boolean, coverUri: Uri?, resetCover: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(if (album.unknown) "" else album.name) }
+    var artist by remember { mutableStateOf(editableArtist(album.artist)) }
+    var year by remember { mutableStateOf(album.tracks.map { it.year }.firstOrNull { it > 0 }?.toString() ?: "") }
+    var artistToMissing by remember { mutableStateOf(true) }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var reset by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) {
+            picked = u
+            reset = false
+        }
+    }
+    val rep = album.tracks.firstOrNull { it.coverPath != null } ?: album.tracks.first()
+    val hasCustomCover = album.tracks.any { it.coverPath != null }
+    val anyArtistMissing = album.tracks.any { it.artistMissing }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Modifica album") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val p = picked
+                    when {
+                        p != null -> UriPreview(p, Modifier.size(88.dp))
+                        reset -> Cover(rep.copy(coverPath = null), Modifier.size(88.dp), px = 300, radius = 8.dp)
+                        else -> Cover(rep, Modifier.size(88.dp), px = 300, radius = 8.dp)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = { picker.launch("image/*") }) {
+                            Text(if (picked == null) "Scegli immagine" else "Cambia immagine")
+                        }
+                        if (picked != null) {
+                            TextButton(onClick = { picked = null }) { Text("Togli la scelta") }
+                        } else if (hasCustomCover && !reset) {
+                            TextButton(onClick = { reset = true }) { Text("Ripristina originale") }
+                        } else if (reset) {
+                            Text("Tornerà quella dei file", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nome dell'album") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("Artista dell'album") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = year,
+                    onValueChange = { year = it.filter { c -> c.isDigit() }.take(4) },
+                    label = { Text("Anno") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (anyArtistMissing) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { artistToMissing = !artistToMissing },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = artistToMissing, onCheckedChange = { artistToMissing = it })
+                        Text("Usa questo artista anche per i brani che ne sono senza")
+                    }
+                }
+                Text(
+                    "I campi vuoti restano invariati. Le modifiche valgono per tutti i ${album.tracks.size} brani e restano nell'app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(name, artist, year.toIntOrNull()?.takeIf { it in 1000..2999 }, artistToMissing, picked, reset)
+            }) { Text("Salva") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+@Composable
+fun EditTrackDialog(
+    track: Track,
+    onSave: (title: String, artist: String, album: String, trackNo: Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by remember { mutableStateOf(track.title) }
+    var artist by remember { mutableStateOf(if (track.artistMissing) "" else track.artist) }
+    var album by remember { mutableStateOf(if (track.albumMissing) "" else track.album) }
+    var number by remember { mutableStateOf(if (track.trackNo > 0) track.trackNo.toString() else "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Modifica brano") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Titolo") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("Artista") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    label = { Text("Album") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it.filter { c -> c.isDigit() }.take(3) },
+                    label = { Text("Numero del brano") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "I campi vuoti restano invariati. La copertina si cambia dalla modifica dell'album.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title, artist, album, number.toIntOrNull()?.takeIf { it > 0 }) }) { Text("Salva") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+// ---------------------------------------------------------------- artisti
+
+@Composable
+fun ArtistsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(vm.artists, query) { vm.artists.filter { artistMatches(it, query) } }
+    Column(Modifier.fillMaxSize()) {
+        Header("Artisti", if (vm.artists.isEmpty()) null else "${filtered.size} artisti")
+        SearchField(query, { query = it }, "Cerca artista, album o brano")
+        when {
+            vm.artists.isEmpty() -> EmptyNote("Gli artisti compaiono qui quando la libreria è caricata.")
+            filtered.isEmpty() -> EmptyNote("Nessun risultato per “$query”.")
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(filtered, key = { _, g -> g.key }) { _, g ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(g.key) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                g.name.firstOrNull()?.uppercase() ?: "♪",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${g.albums.size} album · ${g.trackCount} brani",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ArtistDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) {
+    val artist = vm.artists.firstOrNull { it.key == key }
+    if (artist == null) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Torna agli artisti", modifier = Modifier.size(28.dp))
+            }
+            Text("Artisti", style = MaterialTheme.typography.titleMedium)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "${artist.albums.size} album · ${artist.trackCount} brani",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row {
+                Button(onClick = { vm.playFrom(artist.albums.flatMap { it.tracks }, 0) }) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Riproduci tutto")
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(artist.albums, key = { _, a -> a.key }) { _, a ->
+                AlbumRow(a, onClick = { onOpenAlbum(a.key) })
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}

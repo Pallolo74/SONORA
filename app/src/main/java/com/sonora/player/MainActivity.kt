@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -80,7 +81,9 @@ fun SonoraApp(vm: PlayerViewModel) {
     var showPlayer by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
-    BackHandler(enabled = !showPlayer && openAlbum != null) { openAlbum = null }
+    var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = !showPlayer && tab != 0 && openAlbum != null) { openAlbum = null }
+    BackHandler(enabled = !showPlayer && tab == 2 && openAlbum == null && openArtist != null) { openArtist = null }
 
     val snackbar = remember { SnackbarHostState() }
     val notice = vm.notice
@@ -117,9 +120,15 @@ fun SonoraApp(vm: PlayerViewModel) {
                     )
                     NavigationBarItem(
                         selected = tab == 1,
-                        onClick = { tab = 1 },
+                        onClick = { tab = 1; openAlbum = null },
                         icon = { Icon(Icons.Filled.Album, contentDescription = null) },
                         label = { Text("Album") },
+                    )
+                    NavigationBarItem(
+                        selected = tab == 2,
+                        onClick = { tab = 2; openAlbum = null; openArtist = null },
+                        icon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        label = { Text("Artisti") },
                     )
                 }
             }
@@ -127,10 +136,18 @@ fun SonoraApp(vm: PlayerViewModel) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
             val album = openAlbum
+            val artist = openArtist
             when {
                 tab == 0 -> SongsScreen(vm)
-                album != null -> AlbumDetailScreen(vm, album) { openAlbum = null }
-                else -> AlbumsScreen(vm) { openAlbum = it }
+                album != null -> AlbumDetailScreen(vm, album, onRekey = { openAlbum = it }, onBack = { openAlbum = null })
+                tab == 1 -> AlbumsScreen(vm) { openAlbum = it }
+                artist != null -> ArtistDetailScreen(
+                    vm,
+                    artist,
+                    onBack = { openArtist = null },
+                    onOpenAlbum = { openAlbum = it },
+                )
+                else -> ArtistsScreen(vm) { openArtist = it }
             }
         }
     }

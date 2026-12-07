@@ -11,6 +11,8 @@ data class Track(
     val uri: Uri,
     val title: String,
     val artist: String,
+    /** Artista dell'album, o null se sconosciuto. Serve a raggruppare gli album per autore. */
+    val albumArtist: String?,
     val album: String,
     val albumId: Long,
     val durationMs: Long,
@@ -52,6 +54,14 @@ data class AlbumGroup(
 ) {
     val unknown: Boolean get() = key.isEmpty()
     val missingCount: Int get() = tracks.count { it.needsInfo }
+}
+
+data class ArtistGroup(
+    val key: String,
+    val name: String,
+    val albums: List<AlbumGroup>,
+) {
+    val trackCount: Int get() = albums.sumOf { it.tracks.size }
 }
 
 /** Un possibile risultato trovato online. */
