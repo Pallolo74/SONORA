@@ -56,6 +56,18 @@ class MetadataStore(context: Context) {
     }
 
     @Synchronized
+    fun remove(id: Long) {
+        map.remove(id)
+    }
+
+    /** Elimina le copertine salvate che nessuna correzione in sospeso usa più. */
+    @Synchronized
+    fun pruneCovers() {
+        val used = map.values.mapNotNull { it.coverPath }.toSet()
+        coversDir.listFiles()?.forEach { if (it.absolutePath !in used) it.delete() }
+    }
+
+    @Synchronized
     fun save() {
         val root = JSONObject()
         for ((id, o) in map) {

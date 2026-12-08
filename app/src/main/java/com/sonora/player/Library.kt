@@ -49,6 +49,7 @@ object Library {
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.ALBUM_ARTIST,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0"
         val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
@@ -65,12 +66,13 @@ object Library {
                 var year = c.getInt(7)
                 val display = c.getString(8) ?: ""
                 val base = display.substringBeforeLast('.')
+                val ext = if (display.contains('.')) display.substringAfterLast('.').lowercase() else ""
 
                 var titleMissing = title.isBlank() || title == base
                 var artistMissing = artist.isBlank() || artist == UNKNOWN
                 var albumMissing = album.isBlank() || album == UNKNOWN
                 var cover: String? = null
-                var albumArtist: String? = null
+                var albumArtist: String? = c.getString(9)?.takeIf { it.isNotBlank() && it != UNKNOWN }
 
                 val ov = store.get(id)
                 if (ov != null) {
@@ -79,7 +81,7 @@ object Library {
                     ov.album?.let { album = it; albumMissing = false }
                     ov.year?.let { year = it }
                     ov.trackNo?.let { trackNo = it }
-                    albumArtist = ov.albumArtist
+                    ov.albumArtist?.let { albumArtist = it }
                     cover = ov.coverPath
                 }
                 if (albumArtist == null && !artistMissing) albumArtist = artist
@@ -101,6 +103,7 @@ object Library {
                         trackNo = trackNo,
                         year = year,
                         coverPath = cover,
+                        ext = ext,
                         titleMissing = titleMissing,
                         artistMissing = artistMissing,
                         albumMissing = albumMissing,

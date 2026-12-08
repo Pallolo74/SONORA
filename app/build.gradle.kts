@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.sonora.player"
-        minSdk = 29
+        minSdk = 30
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "4.0"
     }
 
     // Firma fissa: ogni APK compilato da GitHub può aggiornare quello già installato.
@@ -57,4 +57,7 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+
+    // Lettura e scrittura dei tag (ID3, Vorbis, MP4) e delle copertine nei file audio
+    implementation("com.github.AdrienPoupa:jaudiotagger:2.2.3")
 }

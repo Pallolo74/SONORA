@@ -39,7 +39,18 @@ La versione 1 era firmata con una chiave diversa: per passare alla 2 va prima di
   alla conferma, completa titolo, artista, album, anno e scarica la copertina da Cover Art Archive.
   Per impostazione predefinita compila solo i dati mancanti; si può scegliere di sostituire anche quelli presenti.
 
-## Dove finiscono le modifiche
+## Modifiche definitive nei file
+Dalla versione 4 le correzioni (titolo, artista, album, artista dell'album, anno, numero e copertina) vengono
+scritte direttamente nei file audio, quindi restano anche se disinstalli l'app o cambi telefono.
+Dopo ogni modifica Android chiede il permesso di modificare quei file; alla conferma la scrittura parte da sola.
+Se qualche file non si lascia scrivere, la correzione resta nell'app e compare il pulsante di salvataggio
+nell'intestazione di Brani, per riprovare. Formati supportati: MP3, FLAC, M4A/AAC, OGG, WAV.
+Richiede Android 11 o successivo.
+
+## Eliminare album e brani
+Dalla matita di un album o di un brano, il pulsante Elimina sposta i file nel cestino di Android, dopo la tua conferma.
+
+## Dove finiscono le modifiche (solo se non scritte nei file)
 Tag e copertine corretti restano nella memoria dell'app (`overrides.json` e cartella `covers`)
 e vengono applicati sopra i dati dei file. I file audio non vengono modificati.
 Se disinstalli l'app, le correzioni si perdono.

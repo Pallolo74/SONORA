@@ -30,15 +30,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -129,6 +132,49 @@ fun UriPreview(uri: Uri, modifier: Modifier = Modifier) {
     }
 }
 
+// ---------------------------------------------------------------- eliminazione e avanzamento
+
+@Composable
+fun ConfirmDeleteDialog(title: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Elimina") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+/** Finestre che devono comparire sopra qualsiasi schermata: ricerca online e avanzamento della scrittura. */
+@Composable
+fun Overlays(vm: PlayerViewModel) {
+    LookupHost(vm)
+    val progress = vm.writeProgress
+    if (progress != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Scrittura nei file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(progress)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(
+                        "Non chiudere l'app finché non ha finito.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {},
+        )
+    }
+}
+
 // ---------------------------------------------------------------- unione album
 
 @Composable
@@ -216,8 +262,10 @@ fun MergeDialog(
 fun EditAlbumDialog(
     album: AlbumGroup,
     onSave: (name: String, artist: String, year: Int?, artistToMissing: Boolean, coverUri: Uri?, resetCover: Boolean) -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(if (album.unknown) "" else album.name) }
     var artist by remember { mutableStateOf(editableArtist(album.artist)) }
     var year by remember { mutableStateOf(album.tracks.map { it.year }.firstOrNull { it > 0 }?.toString() ?: "") }
@@ -291,10 +339,18 @@ fun EditAlbumDialog(
                     }
                 }
                 Text(
-                    "I campi vuoti restano invariati. Le modifiche valgono per tutti i ${album.tracks.size} brani e restano nell'app.",
+                    "I campi vuoti restano invariati. Le modifiche valgono per tutti i ${album.tracks.size} brani e vengono scritte nei file audio.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Elimina album")
+                }
             }
         },
         confirmButton = {
@@ -304,14 +360,25 @@ fun EditAlbumDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
     )
+    if (confirmDelete) {
+        ConfirmDeleteDialog(
+            title = "Eliminare l'album?",
+            text = "I ${album.tracks.size} brani di “${album.name}” vengono spostati nel cestino di Android, " +
+                "da cui puoi recuperarli per un certo periodo.",
+            onConfirm = { confirmDelete = false; onDelete() },
+            onDismiss = { confirmDelete = false },
+        )
+    }
 }
 
 @Composable
 fun EditTrackDialog(
     track: Track,
     onSave: (title: String, artist: String, album: String, trackNo: Int?) -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf(track.title) }
     var artist by remember { mutableStateOf(if (track.artistMissing) "" else track.artist) }
     var album by remember { mutableStateOf(if (track.albumMissing) "" else track.album) }
@@ -352,10 +419,18 @@ fun EditTrackDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "I campi vuoti restano invariati. La copertina si cambia dalla modifica dell'album.",
+                    "I campi vuoti restano invariati. Le modifiche vengono scritte nel file audio. La copertina si cambia dalla modifica dell'album.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Elimina brano")
+                }
             }
         },
         confirmButton = {
@@ -363,6 +438,14 @@ fun EditTrackDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
     )
+    if (confirmDelete) {
+        ConfirmDeleteDialog(
+            title = "Eliminare il brano?",
+            text = "“${track.title}” viene spostato nel cestino di Android, da cui puoi recuperarlo per un certo periodo.",
+            onConfirm = { confirmDelete = false; onDelete() },
+            onDismiss = { confirmDelete = false },
+        )
+    }
 }
 
 /** Mostra la finestra di modifica dell'album con la chiave data, se presente. */
@@ -379,6 +462,10 @@ fun AlbumEditHost(
         onSave = { name, artist, year, toMissing, coverUri, reset ->
             onClose()
             vm.editAlbum(album.tracks, name, artist, year, toMissing, coverUri, reset, onRekey)
+        },
+        onDelete = {
+            onClose()
+            vm.deleteTracks(album.tracks)
         },
         onDismiss = onClose,
     )

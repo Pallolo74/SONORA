@@ -1,6 +1,7 @@
 package com.sonora.player
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
@@ -71,6 +73,18 @@ fun SonoraApp(vm: PlayerViewModel) {
         granted = r[audioPerm] == true
     }
 
+    // Richieste di Android: permesso di scrivere nei file e conferma di eliminazione.
+    val intentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        vm.onIntentResult(r.resultCode == Activity.RESULT_OK)
+    }
+    val sender = vm.intentToLaunch
+    LaunchedEffect(sender) {
+        if (sender != null) {
+            vm.intentConsumed()
+            intentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        }
+    }
+
     LaunchedEffect(granted) { if (granted) vm.loadLibrary() }
     LaunchedEffect(Unit) {
         while (true) {
@@ -114,7 +128,7 @@ fun SonoraApp(vm: PlayerViewModel) {
 
     if (showPlayer && vm.currentTrack != null) {
         PlayerScreen(vm) { showPlayer = false }
-        LookupHost(vm)
+        Overlays(vm)
         return
     }
 
@@ -168,5 +182,5 @@ fun SonoraApp(vm: PlayerViewModel) {
             }
         }
     }
-    LookupHost(vm)
+    Overlays(vm)
 }

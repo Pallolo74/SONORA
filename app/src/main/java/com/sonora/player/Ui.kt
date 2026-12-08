@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
@@ -101,6 +102,10 @@ object CoverCache {
     private fun key(t: Track, px: Int) = "${t.id}_${px}_${t.coverPath}"
 
     fun peek(t: Track, px: Int): Bitmap? = cache.get(key(t, px))
+
+    fun clear() {
+        cache.evictAll()
+    }
 
     fun load(ctx: Context, t: Track, px: Int): Bitmap? {
         peek(t, px)?.let { return it }
@@ -194,6 +199,7 @@ fun PermissionScreen(onAsk: () -> Unit) {
 
 @Composable
 fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, onQueryChange: (String) -> Unit) {
+    var editingTrack by remember { mutableStateOf<Track?>(null) }
     val filtered = remember(vm.tracks, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) vm.tracks
@@ -205,9 +211,26 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
             "Sonora",
             if (vm.tracks.isEmpty()) null else "${filtered.size} brani",
         ) {
+            if (vm.pendingEdits > 0) {
+                IconButton(onClick = { vm.flushAll() }) {
+                    Icon(
+                        Icons.Filled.Save,
+                        contentDescription = "Scrivi nei file le modifiche in sospeso (${vm.pendingEdits} brani)",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             IconButton(onClick = { vm.loadLibrary() }) { Icon(Icons.Filled.Refresh, contentDescription = "Aggiorna la libreria") }
         }
         SearchField(query, onQueryChange, "Cerca titolo, artista o album")
+        if (vm.pendingEdits > 0) {
+            Text(
+                "${vm.pendingEdits} brani hanno modifiche non ancora scritte nei file. Tocca il pulsante di salvataggio in alto.",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         when {
             vm.loading && vm.tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             vm.tracks.isEmpty() -> EmptyNote("Non ho trovato musica sul telefono. Copia dei brani nella memoria e tocca Aggiorna.")
@@ -218,10 +241,28 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
                         t = t,
                         selected = vm.currentTrack?.id == t.id,
                         onClick = { vm.playFrom(filtered, i) },
-                    )
+                    ) {
+                        IconButton(onClick = { editingTrack = t }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
+    }
+    editingTrack?.let { t ->
+        EditTrackDialog(
+            track = t,
+            onSave = { title, artist, albumName, number ->
+                editingTrack = null
+                vm.editTrack(t, title, artist, albumName, number)
+            },
+            onDelete = {
+                editingTrack = null
+                vm.deleteTracks(listOf(t))
+            },
+            onDismiss = { editingTrack = null },
+        )
     }
 }
 
@@ -492,6 +533,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                 editingAlbum = false
                 vm.editAlbum(album.tracks, name, artist, year, toMissing, coverUri, reset, onRekey)
             },
+            onDelete = {
+                editingAlbum = false
+                vm.deleteTracks(album.tracks)
+            },
             onDismiss = { editingAlbum = false },
         )
     }
@@ -501,6 +546,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
             onSave = { title, artist, albumName, number ->
                 editingTrack = null
                 vm.editTrack(t, title, artist, albumName, number)
+            },
+            onDelete = {
+                editingTrack = null
+                vm.deleteTracks(listOf(t))
             },
             onDismiss = { editingTrack = null },
         )

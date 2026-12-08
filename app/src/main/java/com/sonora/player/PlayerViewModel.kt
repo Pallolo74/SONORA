@@ -2,6 +2,9 @@ package com.sonora.player
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.IntentSender
+import android.media.MediaScannerConnection
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -18,7 +21,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -43,6 +49,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var lookup by mutableStateOf<LookupState?>(null); private set
     var notice by mutableStateOf<String?>(null)
+
+    /** Richiesta di Android da mostrare all'utente (permesso di scrittura o di eliminazione). */
+    var intentToLaunch by mutableStateOf<IntentSender?>(null); private set
+
+    /** Testo di avanzamento mentre si scrive nei file, oppure null. */
+    var writeProgress by mutableStateOf<String?>(null); private set
+
+    /** Brani con modifiche non ancora scritte nei file. */
+    var pendingEdits by mutableIntStateOf(0); private set
+
+    private sealed interface Pending {
+        class Write(val ids: List<Long>) : Pending
+        class Trash(val tracks: List<Track>) : Pending
+    }
+
+    private var pending: Pending? = null
+    private val writeQueue = ArrayDeque<List<Long>>()
+    private var flushOk = 0
+    private var flushFail = 0
+    private val writtenPaths = ArrayList<String>()
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
@@ -87,6 +113,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         tracks = list
         albums = groups
         artists = byArtist
+        pendingEdits = list.count { store.get(it.id) != null }
         refresh()
     }
 
@@ -223,6 +250,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 reloadNow()
                 notice = "Album aggiornato"
+                flushToFiles(target.map { it.id })
                 onDone(
                     if (newName.isNotBlank()) newName.lowercase()
                     else target.firstOrNull()?.let { if (it.albumMissing) "" else it.album.trim().lowercase() } ?: ""
@@ -252,6 +280,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 reloadNow()
                 notice = "Brano aggiornato"
+                flushToFiles(listOf(t.id))
             } catch (_: Exception) {
                 notice = "Impossibile salvare le modifiche"
             }
@@ -290,10 +319,168 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 reloadNow()
                 notice = "Album uniti: $count brani in “$name”"
+                flushToFiles(groups.flatMap { it.tracks }.map { it.id })
             } catch (_: Exception) {
                 notice = "Impossibile unire gli album"
             }
         }
+    }
+
+    // ---------- scrittura nei file ----------
+
+    /** Scrive nei file audio tutte le correzioni ancora in sospeso. */
+    fun flushAll() {
+        flushToFiles(tracks.filter { store.get(it.id) != null }.map { it.id })
+    }
+
+    /**
+     * Scrive nei file le correzioni dei brani indicati. Android chiede prima il permesso
+     * all'utente; a scrittura riuscita la correzione viene tolta dall'app, perché ora è nel file.
+     */
+    fun flushToFiles(ids: Collection<Long>) {
+        val valid = ids.filter { id -> index[id.toString()] != null && store.get(id) != null }
+        if (valid.isEmpty() || pending != null) return
+        writeQueue.clear()
+        valid.chunked(80).forEach { writeQueue.addLast(it) }
+        flushOk = 0
+        flushFail = 0
+        writtenPaths.clear()
+        nextWriteChunk()
+    }
+
+    private fun nextWriteChunk() {
+        val chunk = writeQueue.removeFirstOrNull()
+        if (chunk == null) {
+            finishFlush()
+            return
+        }
+        val uris = chunk.mapNotNull { index[it.toString()]?.uri }
+        pending = Pending.Write(chunk)
+        try {
+            intentToLaunch = MediaStore.createWriteRequest(getApplication<Application>().contentResolver, uris).intentSender
+        } catch (_: Exception) {
+            pending = null
+            flushFail += chunk.size
+            nextWriteChunk()
+        }
+    }
+
+    fun intentConsumed() {
+        intentToLaunch = null
+    }
+
+    /** Chiamata quando l'utente risponde alla richiesta di Android. */
+    fun onIntentResult(ok: Boolean) {
+        val p = pending
+        pending = null
+        intentToLaunch = null
+        when (p) {
+            is Pending.Write -> {
+                if (!ok) {
+                    flushFail += p.ids.size + writeQueue.sumOf { it.size }
+                    writeQueue.clear()
+                    finishFlush()
+                } else {
+                    viewModelScope.launch {
+                        writeChunk(p.ids)
+                        nextWriteChunk()
+                    }
+                }
+            }
+            is Pending.Trash -> {
+                if (ok) viewModelScope.launch { afterTrash(p.tracks) } else notice = "Eliminazione annullata"
+            }
+            null -> {}
+        }
+    }
+
+    private suspend fun writeChunk(ids: List<Long>) {
+        val ctx = getApplication<Application>()
+        withContext(Dispatchers.IO) {
+            ids.forEachIndexed { i, id ->
+                val t = index[id.toString()]
+                val ov = store.get(id)
+                if (t != null && ov != null) {
+                    writeProgress = "Scrivo nei file: ${flushOk + flushFail + 1} di ${flushOk + flushFail + (ids.size - i) + writeQueue.sumOf { it.size }}"
+                    try {
+                        TagWriter.write(ctx, t, ov)?.let { writtenPaths.add(it) }
+                        store.remove(id)
+                        flushOk++
+                    } catch (_: Exception) {
+                        flushFail++
+                    }
+                }
+            }
+            store.save()
+            store.pruneCovers()
+        }
+    }
+
+    private fun finishFlush() {
+        viewModelScope.launch {
+            writeProgress = "Aggiorno la libreria…"
+            val paths = writtenPaths.toList()
+            writtenPaths.clear()
+            withTimeoutOrNull(10_000) { rescan(paths) }
+            reloadNow()
+            CoverCache.clear()
+            writeProgress = null
+            notice = when {
+                flushFail == 0 && flushOk > 0 -> "Scritto nei file: $flushOk " + if (flushOk == 1) "brano" else "brani"
+                flushOk == 0 -> "Nessun file modificato. Le correzioni restano nell'app."
+                else -> "Scritti nei file $flushOk brani, $flushFail non riusciti (restano nell'app)"
+            }
+        }
+    }
+
+    private suspend fun rescan(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val ctx = getApplication<Application>()
+        suspendCancellableCoroutine<Unit> { cont ->
+            val lock = Any()
+            var left = paths.size
+            MediaScannerConnection.scanFile(ctx, paths.toTypedArray(), null) { _, _ ->
+                synchronized(lock) {
+                    left--
+                    if (left == 0 && cont.isActive) cont.resume(Unit)
+                }
+            }
+        }
+    }
+
+    // ---------- eliminazione ----------
+
+    /** Sposta nel cestino di Android i file dei brani indicati, dopo la conferma di Android. */
+    fun deleteTracks(list: List<Track>) {
+        if (list.isEmpty() || pending != null) return
+        pending = Pending.Trash(list)
+        try {
+            intentToLaunch = MediaStore.createTrashRequest(
+                getApplication<Application>().contentResolver,
+                list.map { it.uri },
+                true,
+            ).intentSender
+        } catch (_: Exception) {
+            pending = null
+            notice = "Impossibile eliminare i file"
+        }
+    }
+
+    private suspend fun afterTrash(list: List<Track>) {
+        val ids = list.map { it.id }.toSet()
+        controller?.let { c ->
+            for (i in c.mediaItemCount - 1 downTo 0) {
+                val mid = c.getMediaItemAt(i).mediaId.toLongOrNull()
+                if (mid != null && mid in ids) c.removeMediaItem(i)
+            }
+        }
+        withContext(Dispatchers.IO) {
+            ids.forEach { store.remove(it) }
+            store.save()
+            store.pruneCovers()
+        }
+        reloadNow()
+        notice = if (ids.size == 1) "Brano spostato nel cestino" else "${ids.size} brani spostati nel cestino"
     }
 
     // ---------- ricerca online ----------
@@ -339,6 +526,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 reloadNow()
                 notice = if (n == 1) "Aggiornato 1 brano" else "Aggiornati $n brani"
                 lookup = null
+                flushToFiles(st.tracks.map { it.id })
             } catch (_: Exception) {
                 lookup = st.copy(
                     busy = false,

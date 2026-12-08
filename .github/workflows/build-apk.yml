@@ -24,7 +24,16 @@ jobs:
           gradle-version: 8.9
 
       - name: Compila l'APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace 2>&1 | tee build.log
+
+      - name: Riepilogo degli errori
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Could not|FAILURE|Unresolved|Execution failed" -A3 build.log | head -60 > errors.txt || true
+          MSG=$(head -c 3800 errors.txt | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+          echo "::error title=Errori di compilazione::$MSG"
 
       - uses: actions/upload-artifact@v4
         with:

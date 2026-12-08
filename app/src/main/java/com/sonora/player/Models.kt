@@ -19,6 +19,8 @@ data class Track(
     val trackNo: Int,
     val year: Int,
     val coverPath: String?,
+    /** Estensione del file (mp3, flac, m4a...), serve per scegliere il formato dei tag. */
+    val ext: String,
     val titleMissing: Boolean,
     val artistMissing: Boolean,
     val albumMissing: Boolean,
