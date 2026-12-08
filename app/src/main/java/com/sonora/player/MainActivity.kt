@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,12 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: PlayerViewModel by viewModels()
@@ -79,6 +82,16 @@ fun SonoraApp(vm: PlayerViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+
+    // Posizione di scorrimento e ricerche vivono qui, così restano quando si entra in un album e si torna indietro.
+    val songsState = rememberLazyListState()
+    val albumsState = rememberLazyListState()
+    val artistsState = rememberLazyListState()
+    val artistDetailState = rememberLazyListState()
+    var songsQuery by rememberSaveable { mutableStateOf("") }
+    var albumsQuery by rememberSaveable { mutableStateOf("") }
+    var artistsQuery by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     BackHandler(enabled = showPlayer) { showPlayer = false }
     var openArtist by rememberSaveable { mutableStateOf<String?>(null) }
@@ -138,16 +151,20 @@ fun SonoraApp(vm: PlayerViewModel) {
             val album = openAlbum
             val artist = openArtist
             when {
-                tab == 0 -> SongsScreen(vm)
+                tab == 0 -> SongsScreen(vm, songsState, songsQuery) { songsQuery = it }
                 album != null -> AlbumDetailScreen(vm, album, onRekey = { openAlbum = it }, onBack = { openAlbum = null })
-                tab == 1 -> AlbumsScreen(vm) { openAlbum = it }
+                tab == 1 -> AlbumsScreen(vm, albumsState, albumsQuery, { albumsQuery = it }) { openAlbum = it }
                 artist != null -> ArtistDetailScreen(
                     vm,
                     artist,
+                    artistDetailState,
                     onBack = { openArtist = null },
                     onOpenAlbum = { openAlbum = it },
                 )
-                else -> ArtistsScreen(vm) { openArtist = it }
+                else -> ArtistsScreen(vm, artistsState, artistsQuery, { artistsQuery = it }) {
+                    scope.launch { artistDetailState.scrollToItem(0) }
+                    openArtist = it
+                }
             }
         }
     }

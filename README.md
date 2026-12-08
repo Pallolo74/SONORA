@@ -29,6 +29,9 @@ La versione 1 era firmata con una chiave diversa: per passare alla 2 va prima di
 - Casuale, ripeti (tutti / un brano), timer di spegnimento (15, 30, 45, 60 minuti o fine brano) con dissolvenza.
 - Album: raggruppati per nome, con indicazione dei brani a cui mancano dati.
 - Artisti: scheda con gli album raggruppati per autore; gli album con più artisti vanno in "Artisti vari".
+- Indice alfabetico sul lato destro di Brani, Album e Artisti: tocca o trascina sulle lettere per saltare.
+- La posizione nella lista e la ricerca restano quando entri in un album e torni indietro.
+- Matita su ogni album (anche nell'elenco di un artista) per cambiarne le informazioni e scegliere una copertina JPG o PNG dai file del telefono.
 - Ricerca in ogni scheda: brani, album e artisti, anche per titolo di un brano contenuto.
 - Unisci album: tasto Unisci nella scheda Album, selezioni due o più album, scegli nome, artista e copertina finali.
 - Modifica manuale: da un album (nome, artista, anno, immagine dalla galleria) e da un singolo brano (titolo, artista, album, numero).

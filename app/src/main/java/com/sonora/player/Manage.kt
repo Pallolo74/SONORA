@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -223,7 +224,7 @@ fun EditAlbumDialog(
     var artistToMissing by remember { mutableStateOf(true) }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var reset by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             picked = u
             reset = false
@@ -246,8 +247,8 @@ fun EditAlbumDialog(
                         else -> Cover(rep, Modifier.size(88.dp), px = 300, radius = 8.dp)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = { picker.launch("image/*") }) {
-                            Text(if (picked == null) "Scegli immagine" else "Cambia immagine")
+                        OutlinedButton(onClick = { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) {
+                            Text(if (picked == null) "Scegli JPG o PNG" else "Cambia immagine")
                         }
                         if (picked != null) {
                             TextButton(onClick = { picked = null }) { Text("Togli la scelta") }
@@ -364,19 +365,44 @@ fun EditTrackDialog(
     )
 }
 
+/** Mostra la finestra di modifica dell'album con la chiave data, se presente. */
+@Composable
+fun AlbumEditHost(
+    vm: PlayerViewModel,
+    key: String?,
+    onClose: () -> Unit,
+    onRekey: (String) -> Unit = {},
+) {
+    val album = key?.let { k -> vm.albums.firstOrNull { it.key == k } } ?: return
+    EditAlbumDialog(
+        album = album,
+        onSave = { name, artist, year, toMissing, coverUri, reset ->
+            onClose()
+            vm.editAlbum(album.tracks, name, artist, year, toMissing, coverUri, reset, onRekey)
+        },
+        onDismiss = onClose,
+    )
+}
+
 // ---------------------------------------------------------------- artisti
 
 @Composable
-fun ArtistsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
+fun ArtistsScreen(
+    vm: PlayerViewModel,
+    listState: LazyListState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpen: (String) -> Unit,
+) {
     val filtered = remember(vm.artists, query) { vm.artists.filter { artistMatches(it, query) } }
+    val letters = remember(filtered) { filtered.map { Library.indexLetter(it.name) } }
     Column(Modifier.fillMaxSize()) {
         Header("Artisti", if (vm.artists.isEmpty()) null else "${filtered.size} artisti")
-        SearchField(query, { query = it }, "Cerca artista, album o brano")
+        SearchField(query, onQueryChange, "Cerca artista, album o brano")
         when {
             vm.artists.isEmpty() -> EmptyNote("Gli artisti compaiono qui quando la libreria è caricata.")
             filtered.isEmpty() -> EmptyNote("Nessun risultato per “$query”.")
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> FastScrollLazyColumn(listState, letters, Modifier.fillMaxSize()) {
                 itemsIndexed(filtered, key = { _, g -> g.key }) { _, g ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onOpen(g.key) }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -409,7 +435,14 @@ fun ArtistsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
 }
 
 @Composable
-fun ArtistDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) {
+fun ArtistDetailScreen(
+    vm: PlayerViewModel,
+    key: String,
+    listState: LazyListState,
+    onBack: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+) {
+    var editingKey by remember { mutableStateOf<String?>(null) }
     val artist = vm.artists.firstOrNull { it.key == key }
     if (artist == null) {
         LaunchedEffect(Unit) { onBack() }
@@ -441,11 +474,12 @@ fun ArtistDetailScreen(vm: PlayerViewModel, key: String, onBack: () -> Unit, onO
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             itemsIndexed(artist.albums, key = { _, a -> a.key }) { _, a ->
-                AlbumRow(a, onClick = { onOpenAlbum(a.key) })
+                AlbumRow(a, onClick = { onOpenAlbum(a.key) }, onEdit = { editingKey = a.key })
             }
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
+    AlbumEditHost(vm, editingKey, onClose = { editingKey = null })
 }

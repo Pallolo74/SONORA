@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -192,13 +193,13 @@ fun PermissionScreen(onAsk: () -> Unit) {
 // ---------------------------------------------------------------- brani
 
 @Composable
-fun SongsScreen(vm: PlayerViewModel) {
-    var query by remember { mutableStateOf("") }
+fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, onQueryChange: (String) -> Unit) {
     val filtered = remember(vm.tracks, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) vm.tracks
         else vm.tracks.filter { "${it.title} ${it.artist} ${it.album}".lowercase().contains(q) }
     }
+    val letters = remember(filtered) { filtered.map { Library.indexLetter(it.title) } }
     Column(Modifier.fillMaxSize()) {
         Header(
             "Sonora",
@@ -206,19 +207,12 @@ fun SongsScreen(vm: PlayerViewModel) {
         ) {
             IconButton(onClick = { vm.loadLibrary() }) { Icon(Icons.Filled.Refresh, contentDescription = "Aggiorna la libreria") }
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            placeholder = { Text("Cerca titolo, artista o album") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        SearchField(query, onQueryChange, "Cerca titolo, artista o album")
         when {
             vm.loading && vm.tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             vm.tracks.isEmpty() -> EmptyNote("Non ho trovato musica sul telefono. Copia dei brani nella memoria e tocca Aggiorna.")
             filtered.isEmpty() -> EmptyNote("Nessun risultato per “$query”.")
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> FastScrollLazyColumn(listState, letters, Modifier.fillMaxSize()) {
                 itemsIndexed(filtered, key = { _, t -> t.id }) { i, t ->
                     TrackRow(
                         t = t,
@@ -288,9 +282,10 @@ fun AlbumRow(
     onClick: () -> Unit,
     selecting: Boolean = false,
     checked: Boolean = false,
+    onEdit: (() -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = if (onEdit != null) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -313,16 +308,32 @@ fun AlbumRow(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        if (!selecting && onEdit != null) {
+            IconButton(onClick = onEdit) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "Modifica l'album ${a.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
 @Composable
-fun AlbumsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
+fun AlbumsScreen(
+    vm: PlayerViewModel,
+    listState: LazyListState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    var editingKey by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var showMerge by remember { mutableStateOf(false) }
     val filtered = remember(vm.albums, query) { vm.albums.filter { albumMatches(it, query) } }
+    val letters = remember(filtered) { filtered.map { Library.indexLetter(it.name) } }
 
     Column(Modifier.fillMaxSize()) {
         Header("Album", if (vm.albums.isEmpty()) null else "${filtered.size} album") {
@@ -333,7 +344,7 @@ fun AlbumsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
                 TextButton(onClick = { selecting = true }) { Text("Unisci") }
             }
         }
-        SearchField(query, { query = it }, "Cerca album, artista o brano")
+        SearchField(query, onQueryChange, "Cerca album, artista o brano")
         if (selecting) {
             Text(
                 "Seleziona due o più album da unire. Puoi cercare e selezionare anche album diversi.",
@@ -345,12 +356,13 @@ fun AlbumsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
         when {
             vm.albums.isEmpty() -> EmptyNote("Gli album compaiono qui quando la libreria è caricata.")
             filtered.isEmpty() -> EmptyNote("Nessun risultato per “$query”.")
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> FastScrollLazyColumn(listState, letters, Modifier.fillMaxSize()) {
                 itemsIndexed(filtered, key = { _, a -> a.key }) { _, a ->
                     AlbumRow(
                         a,
                         selecting = selecting,
                         checked = a.key in selected,
+                        onEdit = { editingKey = a.key },
                         onClick = {
                             if (selecting) selected = if (a.key in selected) selected - a.key else selected + a.key
                             else onOpen(a.key)
@@ -360,6 +372,8 @@ fun AlbumsScreen(vm: PlayerViewModel, onOpen: (String) -> Unit) {
             }
         }
     }
+
+    AlbumEditHost(vm, editingKey, onClose = { editingKey = null })
 
     if (showMerge) {
         val groups = vm.albums.filter { it.key in selected }

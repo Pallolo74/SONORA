@@ -2,6 +2,7 @@ package com.sonora.player
 
 import android.content.Context
 import android.provider.MediaStore
+import java.text.Normalizer
 
 object Library {
     private const val UNKNOWN = "<unknown>"
@@ -9,16 +10,28 @@ object Library {
     const val UNKNOWN_ALBUM = "Senza album"
     const val VARIOUS_ARTISTS = "Artisti vari"
 
+    private val MARKS = Regex("\\p{M}+")
+
+    /** Chiave di ordinamento senza accenti né maiuscole: "È" si ordina come "e". */
+    fun sortKey(s: String): String =
+        MARKS.replace(Normalizer.normalize(s.trim(), Normalizer.Form.NFD), "").lowercase()
+
+    /** Lettera dell'indice laterale: A-Z, oppure # per numeri e simboli. */
+    fun indexLetter(s: String): Char {
+        val c = sortKey(s).firstOrNull() ?: return '#'
+        return if (c in 'a'..'z') c.uppercaseChar() else '#'
+    }
+
     /** Raggruppa gli album per autore. Gli album con artisti diversi finiscono in "Artisti vari". */
     fun groupArtists(albums: List<AlbumGroup>): List<ArtistGroup> {
         return albums.groupBy { it.artist.trim().lowercase() }
             .map { (key, list) ->
-                ArtistGroup(key, list.first().artist, list.sortedBy { it.name.lowercase() })
+                ArtistGroup(key, list.first().artist, list.sortedBy { sortKey(it.name) })
             }
             .sortedWith(
                 compareBy(
                     { it.name == UNKNOWN_ARTIST || it.name == VARIOUS_ARTISTS },
-                    { it.name.lowercase() },
+                    { sortKey(it.name) },
                 )
             )
     }
@@ -95,6 +108,7 @@ object Library {
                 )
             }
         }
+        out.sortBy { sortKey(it.title) }
         return out
     }
 
@@ -109,6 +123,6 @@ object Library {
                 else -> UNKNOWN_ARTIST
             }
             AlbumGroup(key, if (key.isEmpty()) UNKNOWN_ALBUM else sorted.first { !it.albumMissing }.album, artist, sorted)
-        }.sortedWith(compareBy({ it.unknown }, { it.name.lowercase() }))
+        }.sortedWith(compareBy({ it.unknown }, { sortKey(it.name) }))
     }
 }
