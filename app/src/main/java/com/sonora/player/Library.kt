@@ -84,7 +84,6 @@ object Library {
                     ov.albumArtist?.let { albumArtist = it }
                     cover = ov.coverPath
                 }
-                if (albumArtist == null && !artistMissing) albumArtist = artist
 
                 if (titleMissing) title = base.replace('_', ' ').ifBlank { "Brano senza titolo" }
                 if (artistMissing) artist = UNKNOWN_ARTIST
@@ -115,16 +114,38 @@ object Library {
         return out
     }
 
+    private val GUEST = Regex("""\s*[(\[]?\s*\b(feat|ft|featuring)\b\.?.*$""", RegexOption.IGNORE_CASE)
+    private val SEPARATORS = Regex("""\s*(?:,|;|/|&|\sx\s|\se\s|\sand\s|\svs\.?\s)\s*""", RegexOption.IGNORE_CASE)
+
+    /** Artista senza gli ospiti: "Mina feat. Celentano" diventa "Mina". */
+    fun mainArtist(s: String): String = GUEST.replace(s.trim(), "").trim().ifEmpty { s.trim() }
+
+    /** Chiave per riconoscere lo stesso artista principale anche quando cambiano gli ospiti. */
+    private fun artistKey(s: String): String = sortKey(SEPARATORS.split(mainArtist(s)).first())
+
+    /**
+     * Artista dell'album. Se i file (o l'utente) lo indicano, vale quello, qualunque siano gli
+     * ospiti nei singoli brani. Altrimenti si deduce dall'artista principale dei brani; "Artisti vari"
+     * solo se nessun artista compare in almeno metà dei brani.
+     */
+    fun albumArtistOf(tracks: List<Track>): String {
+        val explicit = tracks.mapNotNull { it.albumArtist }
+        if (explicit.isNotEmpty()) {
+            return explicit.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
+        }
+        val known = tracks.filter { !it.artistMissing }
+        if (known.isEmpty()) return UNKNOWN_ARTIST
+        val byKey = known.groupBy { artistKey(it.artist) }
+        val top = byKey.maxByOrNull { it.value.size }!!
+        if (top.value.size * 2 < known.size) return VARIOUS_ARTISTS
+        return top.value.map { mainArtist(it.artist) }.minByOrNull { it.length }!!
+    }
+
     fun groupAlbums(tracks: List<Track>): List<AlbumGroup> {
         val groups = tracks.groupBy { if (it.albumMissing) "" else it.album.trim().lowercase() }
         return groups.map { (key, list) ->
             val sorted = list.sortedWith(compareBy({ if (it.trackNo == 0) Int.MAX_VALUE else it.trackNo }, { it.title.lowercase() }))
-            val artists = sorted.mapNotNull { it.albumArtist }.distinct()
-            val artist = when {
-                artists.size == 1 -> artists[0]
-                artists.size > 1 -> VARIOUS_ARTISTS
-                else -> UNKNOWN_ARTIST
-            }
+            val artist = albumArtistOf(sorted)
             AlbumGroup(key, if (key.isEmpty()) UNKNOWN_ALBUM else sorted.first { !it.albumMissing }.album, artist, sorted)
         }.sortedWith(compareBy({ it.unknown }, { sortKey(it.name) }))
     }
