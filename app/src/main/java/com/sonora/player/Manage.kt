@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -171,6 +172,27 @@ fun Overlays(vm: PlayerViewModel) {
                 }
             },
             confirmButton = {},
+        )
+    }
+    val report = vm.writeReport
+    if (report != null) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissReport() },
+            title = { Text("Brani non scritti nei file") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Le correzioni di questi brani restano nell'app. Formati come WAV, OPUS e AAC grezzo non possono contenere i tag.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    report.take(60).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    if (report.size > 60) Text("… e altri ${report.size - 60}", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.dismissReport() }) { Text("Ok") } },
         )
     }
 }

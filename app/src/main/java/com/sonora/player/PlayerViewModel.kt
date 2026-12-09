@@ -68,6 +68,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val writeQueue = ArrayDeque<List<Long>>()
     private var flushOk = 0
     private var flushFail = 0
+    private val failures = ArrayList<String>()
+
+    /** Dettaglio dei brani non scritti nell'ultima operazione, mostrato in una finestra. */
+    var writeReport by mutableStateOf<List<String>?>(null)
     private val writtenPaths = ArrayList<String>()
 
     private val listener = object : Player.Listener {
@@ -338,12 +342,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * all'utente; a scrittura riuscita la correzione viene tolta dall'app, perché ora è nel file.
      */
     fun flushToFiles(ids: Collection<Long>) {
-        val valid = ids.filter { id -> index[id.toString()] != null && store.get(id) != null }
-        if (valid.isEmpty() || pending != null) return
+        val candidates = ids.filter { id -> index[id.toString()] != null && store.get(id) != null }
+        if (candidates.isEmpty() || pending != null) return
+        val (valid, skipped) = candidates.partition { TagWriter.isSupported(index[it.toString()]!!.ext) }
         writeQueue.clear()
         valid.chunked(80).forEach { writeQueue.addLast(it) }
         flushOk = 0
-        flushFail = 0
+        flushFail = skipped.size
+        failures.clear()
+        skipped.forEach { failures.add("${label(it)}: formato non supportato") }
         writtenPaths.clear()
         nextWriteChunk()
     }
@@ -361,8 +368,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: Exception) {
             pending = null
             flushFail += chunk.size
+            chunk.forEach { failures.add("${label(it)}: permesso di scrittura non disponibile") }
             nextWriteChunk()
         }
+    }
+
+    fun dismissReport() {
+        writeReport = null
     }
 
     fun intentConsumed() {
@@ -378,6 +390,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             is Pending.Write -> {
                 if (!ok) {
                     flushFail += p.ids.size + writeQueue.sumOf { it.size }
+                    (p.ids + writeQueue.flatten()).forEach { failures.add("${label(it)}: permesso negato") }
                     writeQueue.clear()
                     finishFlush()
                 } else {
@@ -406,14 +419,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         TagWriter.write(ctx, t, ov)?.let { writtenPaths.add(it) }
                         store.remove(id)
                         flushOk++
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         flushFail++
+                        failures.add("${label(id)}: ${reason(e)}")
                     }
                 }
             }
             store.save()
             store.pruneCovers()
         }
+    }
+
+    private fun label(id: Long): String {
+        val t = index[id.toString()] ?: return "brano $id"
+        return "${t.title} (${t.ext.ifBlank { "?" }})"
+    }
+
+    private fun reason(e: Exception): String = when (e) {
+        is TagWriter.UnsupportedFormat -> e.message ?: "formato non supportato"
+        is SecurityException -> "permesso negato da Android"
+        is java.io.FileNotFoundException -> "file non trovato o non scrivibile"
+        is org.jaudiotagger.audio.exceptions.CannotReadException -> "file non leggibile dalla libreria"
+        else -> e.javaClass.simpleName + (e.message?.let { ": " + it.take(80) } ?: "")
     }
 
     private fun finishFlush() {
@@ -425,6 +452,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             reloadNow()
             CoverCache.clear()
             writeProgress = null
+            if (failures.isNotEmpty()) writeReport = failures.toList()
             notice = when {
                 flushFail == 0 && flushOk > 0 -> "Scritto nei file: $flushOk " + if (flushOk == 1) "brano" else "brani"
                 flushOk == 0 -> "Nessun file modificato. Le correzioni restano nell'app."

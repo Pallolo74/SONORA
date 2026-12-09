@@ -2,10 +2,11 @@ package com.sonora.player
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.provider.MediaStore
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
-import org.jaudiotagger.tag.images.ArtworkFactory
+import org.jaudiotagger.tag.images.AndroidArtwork
 import java.io.File
 import java.io.IOException
 
@@ -19,10 +20,30 @@ import java.io.IOException
  */
 object TagWriter {
 
+    /** Formati che la libreria sa leggere e scrivere con tutti i campi. */
+    private val SUPPORTED = setOf("mp3", "flac", "m4a", "m4b", "mp4", "ogg", "oga", "wma")
+
+    class UnsupportedFormat(ext: String) : Exception("formato .$ext non supportato")
+
+    fun isSupported(ext: String) = ext.lowercase().ifBlank { "mp3" } in SUPPORTED
+
+    /**
+     * Copertina con dimensioni già note: la versione Android della libreria non sa leggerle
+     * dall'immagine e, per FLAC e OGG, senza di esse la scrittura fallisce.
+     */
+    private class SizedArtwork(private val w: Int, private val h: Int) : AndroidArtwork() {
+        override fun setImageFromData(): Boolean {
+            setWidth(w)
+            setHeight(h)
+            return true
+        }
+    }
+
     /** Restituisce il percorso del file se è stato scritto, altrimenti lancia un'eccezione. */
     fun write(context: Context, t: Track, ov: MetadataStore.Override): String? {
         val resolver = context.contentResolver
-        val ext = t.ext.ifBlank { "mp3" }
+        val ext = t.ext.ifBlank { "mp3" }.lowercase()
+        if (!isSupported(ext)) throw UnsupportedFormat(ext)
         val tmp = File(context.cacheDir, "tagwrite_${t.id}.$ext")
         try {
             val input = resolver.openInputStream(t.uri) ?: throw IOException("File non leggibile")
@@ -41,9 +62,12 @@ object TagWriter {
 
             ov.coverPath?.let { path ->
                 val bytes = File(path).readBytes()
-                val art = ArtworkFactory.getNew()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("immagine non valida")
+                val art = SizedArtwork(bounds.outWidth, bounds.outHeight)
                 art.setBinaryData(bytes)
-                art.setMimeType("image/jpeg")
+                art.setMimeType(if (bytes.size > 3 && bytes[0] == 0x89.toByte()) "image/png" else "image/jpeg")
                 art.setPictureType(3) // 3 = copertina frontale
                 try {
                     tag.deleteArtworkField()
