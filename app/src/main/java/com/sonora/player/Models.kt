@@ -75,6 +75,10 @@ data class Candidate(
     val trackCount: Int,
     val country: String,
     val recordingTitle: String?,
+    /** Fonte del risultato: MusicBrainz, iTunes o Deezer. */
+    val source: String = "MusicBrainz",
+    /** Indirizzo della copertina, per le fonti che la danno insieme al risultato. */
+    val coverUrl: String? = null,
 )
 
 data class RemoteTrack(val disc: Int, val number: Int, val title: String, val artist: String)

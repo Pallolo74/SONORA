@@ -261,6 +261,10 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
                 editingTrack = null
                 vm.deleteTracks(listOf(t))
             },
+            onUseAs = {
+                editingTrack = null
+                vm.openUseAs(t)
+            },
             onDismiss = { editingTrack = null },
         )
     }
@@ -551,6 +555,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                 editingTrack = null
                 vm.deleteTracks(listOf(t))
             },
+            onUseAs = {
+                editingTrack = null
+                vm.openUseAs(t)
+            },
             onDismiss = { editingTrack = null },
         )
     }
@@ -571,7 +579,7 @@ fun LookupHost(vm: PlayerViewModel) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Risultati per “${st.query}” da MusicBrainz",
+                    "Risultati per “${st.query}” da MusicBrainz, iTunes e Deezer",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -594,6 +602,7 @@ fun LookupHost(vm: PlayerViewModel) {
                             )
                             Text(
                                 listOfNotNull(
+                                    c.source,
                                     c.artist.ifBlank { null },
                                     c.year.takeIf { it > 0 }?.toString(),
                                     c.trackCount.takeIf { it > 0 }?.let { "$it brani" },
@@ -622,7 +631,7 @@ fun LookupHost(vm: PlayerViewModel) {
                         Text("Sostituisci anche i tag già presenti")
                     }
                     Text(
-                        "Le modifiche restano nell'app e non cambiano i file audio.",
+                        "Dopo l'applicazione Android chiede il permesso di scrivere i dati nei file audio.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

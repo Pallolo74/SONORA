@@ -72,6 +72,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Dettaglio dei brani non scritti nell'ultima operazione, mostrato in una finestra. */
     var writeReport by mutableStateOf<List<String>?>(null)
+
+    /** Brano per cui è aperta la finestra "Usa come suoneria o sveglia". */
+    var useAsTrack by mutableStateOf<Track?>(null); private set
+
+    enum class UseAs { RINGTONE, ALARM_DEFAULT, ALARM_NEW }
     private val writtenPaths = ArrayList<String>()
 
     private val listener = object : Player.Listener {
@@ -373,6 +378,43 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openUseAs(t: Track) { useAsTrack = t }
+
+    fun closeUseAs() { useAsTrack = null }
+
+    /** Copia il brano nelle cartelle di sistema e lo imposta, oppure apre l'app Orologio. */
+    fun applyUseAs(t: Track, what: UseAs, hour: Int = 7, minute: Int = 0) {
+        useAsTrack = null
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                when (what) {
+                    UseAs.RINGTONE -> {
+                        val uri = withContext(Dispatchers.IO) { RingtoneHelper.install(ctx, t, RingtoneHelper.Kind.RINGTONE) }
+                        RingtoneHelper.setDefault(ctx, RingtoneHelper.Kind.RINGTONE, uri)
+                        notice = "“${t.title}” è ora la suoneria del telefono"
+                    }
+                    UseAs.ALARM_DEFAULT -> {
+                        val uri = withContext(Dispatchers.IO) { RingtoneHelper.install(ctx, t, RingtoneHelper.Kind.ALARM) }
+                        RingtoneHelper.setDefault(ctx, RingtoneHelper.Kind.ALARM, uri)
+                        notice = "“${t.title}” è ora il suono predefinito delle sveglie"
+                    }
+                    UseAs.ALARM_NEW -> {
+                        val uri = withContext(Dispatchers.IO) { RingtoneHelper.install(ctx, t, RingtoneHelper.Kind.ALARM) }
+                        ctx.startActivity(RingtoneHelper.alarmIntent(uri, hour, minute, t.title))
+                        notice = "Sveglia inviata all'app Orologio: controlla l'ora e conferma"
+                    }
+                }
+            } catch (_: android.content.ActivityNotFoundException) {
+                notice = "Nessuna app Orologio disponibile per creare la sveglia"
+            } catch (_: SecurityException) {
+                notice = "Permesso mancante: concedi a Sonora “Modifica le impostazioni di sistema”"
+            } catch (e: Exception) {
+                notice = "Operazione non riuscita (${e.javaClass.simpleName})"
+            }
+        }
+    }
+
     fun dismissReport() {
         writeReport = null
     }
@@ -537,7 +579,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 lookup = st.copy(
                     loading = false,
-                    error = "Impossibile raggiungere MusicBrainz. Controlla la connessione e riprova.",
+                    error = "Impossibile raggiungere le fonti online. Controlla la connessione e riprova.",
                 )
             }
         }
@@ -565,8 +607,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun doApply(st: LookupState, c: Candidate, overwrite: Boolean, withCover: Boolean): Int {
-        val detail = OnlineMetadata.fetchRelease(c.releaseId)
-        val coverBytes = if (withCover) OnlineMetadata.fetchCover(c.releaseId) else null
+        val detail = OnlineMetadata.fetchRelease(c)
+        val coverBytes = if (withCover) OnlineMetadata.fetchCover(c) else null
         return withContext(Dispatchers.IO) {
             val coverFile = coverBytes?.let { store.saveCover(detail.title.lowercase(), it) }
             var changed = 0

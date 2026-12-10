@@ -49,6 +49,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -152,9 +155,79 @@ fun ConfirmDeleteDialog(title: String, text: String, onConfirm: () -> Unit, onDi
 }
 
 /** Finestre che devono comparire sopra qualsiasi schermata: ricerca online e avanzamento della scrittura. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UseAsHost(vm: PlayerViewModel) {
+    val t = vm.useAsTrack ?: return
+    val ctx = LocalContext.current
+    var waiting by remember(t) { mutableStateOf<PlayerViewModel.UseAs?>(null) }
+    var pickTime by remember(t) { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val what = waiting
+        waiting = null
+        if (what != null && RingtoneHelper.canWriteSettings(ctx)) {
+            vm.applyUseAs(t, what)
+        } else {
+            vm.closeUseAs()
+            vm.notice = "Permesso non concesso: il brano non è stato impostato"
+        }
+    }
+
+    fun choose(what: PlayerViewModel.UseAs) {
+        if (RingtoneHelper.canWriteSettings(ctx)) {
+            vm.applyUseAs(t, what)
+        } else {
+            waiting = what
+            permission.launch(RingtoneHelper.settingsIntent(ctx))
+        }
+    }
+
+    if (pickTime) {
+        val state = rememberTimePickerState(initialHour = 7, initialMinute = 0, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { pickTime = false },
+            title = { Text("Ora della sveglia") },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = { vm.applyUseAs(t, PlayerViewModel.UseAs.ALARM_NEW, state.hour, state.minute) }) {
+                    Text("Crea sveglia")
+                }
+            },
+            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Indietro") } },
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = { vm.closeUseAs() },
+        title = { Text("Usa “${t.title}” come…") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { choose(PlayerViewModel.UseAs.RINGTONE) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Suoneria del telefono")
+                }
+                TextButton(onClick = { choose(PlayerViewModel.UseAs.ALARM_DEFAULT) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Suono predefinito delle sveglie")
+                }
+                TextButton(onClick = { pickTime = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Nuova sveglia nell'app Orologio")
+                }
+                Text(
+                    "Il brano viene copiato nelle cartelle Suonerie o Sveglie del telefono. Il suono predefinito vale per le sveglie che non hanno un suono scelto a mano. La nuova sveglia dipende dall'app Orologio: alcune ignorano il suono richiesto.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { vm.closeUseAs() }) { Text("Annulla") } },
+    )
+}
+
 @Composable
 fun Overlays(vm: PlayerViewModel) {
     LookupHost(vm)
+    UseAsHost(vm)
     val progress = vm.writeProgress
     if (progress != null) {
         AlertDialog(
@@ -398,6 +471,7 @@ fun EditTrackDialog(
     track: Track,
     onSave: (title: String, artist: String, album: String, trackNo: Int?) -> Unit,
     onDelete: () -> Unit,
+    onUseAs: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -445,6 +519,7 @@ fun EditTrackDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = onUseAs) { Text("Usa come suoneria o sveglia…") }
                 TextButton(
                     onClick = { confirmDelete = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
