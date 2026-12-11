@@ -99,4 +99,8 @@ data class LookupState(
     val busy: Boolean = false,
     val candidates: List<Candidate> = emptyList(),
     val error: String? = null,
+    /** Dettagli del risultato selezionato, letti prima di applicarlo. */
+    val detailFor: Candidate? = null,
+    val detail: ReleaseDetail? = null,
+    val detailLoading: Boolean = false,
 )

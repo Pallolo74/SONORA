@@ -587,18 +587,63 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeLookup() { lookup = null }
 
+    /** Legge i dettagli del risultato scelto, per mostrare cosa verrà applicato. */
+    fun selectCandidate(c: Candidate) {
+        val st = lookup ?: return
+        if (st.detailFor == c) return
+        lookup = st.copy(detailFor = c, detail = null, detailLoading = true, error = null)
+        viewModelScope.launch {
+            val detail = try {
+                OnlineMetadata.fetchRelease(c)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val cur = lookup
+            if (cur != null && cur.detailFor == c) {
+                lookup = cur.copy(
+                    detail = detail,
+                    detailLoading = false,
+                    error = if (detail == null) "Impossibile leggere i dettagli di questo risultato." else null,
+                )
+            }
+        }
+    }
+
+    /** Quanti dei brani scelti vengono riconosciuti nel risultato selezionato. */
+    fun matchedCount(st: LookupState): Int {
+        val d = st.detail ?: return 0
+        return st.tracks.count { matchRemote(it, d, st.tracks.size) != null }
+    }
+
     fun applyCandidate(c: Candidate, overwrite: Boolean, withCover: Boolean) {
         val st = lookup ?: return
         lookup = st.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                val n = doApply(st, c, overwrite, withCover)
+                val r = doApply(st, c, overwrite, withCover)
                 reloadNow()
-                notice = if (n == 1) "Aggiornato 1 brano" else "Aggiornati $n brani"
+                if (r.ids.isEmpty()) {
+                    // Resta aperta la finestra, così si può cambiare risultato o opzioni.
+                    lookup = lookup?.copy(
+                        busy = false,
+                        error = if (overwrite) {
+                            "Nessuna modifica: i dati di questo risultato coincidono già con quelli dei brani."
+                        } else {
+                            "Nessuna modifica: ai brani non manca nessun dato. Attiva “Sostituisci i tag già presenti” per sovrascriverli."
+                        },
+                    )
+                    return@launch
+                }
+                notice = "Aggiornati ${r.ids.size} brani su ${st.tracks.size}: " + r.fields.joinToString(", ") +
+                    if (r.coverMissing) ". Copertina non trovata" else ""
                 lookup = null
-                flushToFiles(st.tracks.map { it.id })
+                flushToFiles(r.ids)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
-                lookup = st.copy(
+                lookup = lookup?.copy(
                     busy = false,
                     error = "Operazione non riuscita. Controlla la connessione e riprova.",
                 )
@@ -606,48 +651,51 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun doApply(st: LookupState, c: Candidate, overwrite: Boolean, withCover: Boolean): Int {
-        val detail = OnlineMetadata.fetchRelease(c)
+    private class Applied(val ids: List<Long>, val fields: Set<String>, val coverMissing: Boolean)
+
+    private suspend fun doApply(st: LookupState, c: Candidate, overwrite: Boolean, withCover: Boolean): Applied {
+        val detail = st.detail?.takeIf { st.detailFor == c } ?: OnlineMetadata.fetchRelease(c)
         val coverBytes = if (withCover) OnlineMetadata.fetchCover(c) else null
         return withContext(Dispatchers.IO) {
             val coverFile = coverBytes?.let { store.saveCover(detail.title.lowercase(), it) }
-            var changed = 0
+            val ids = ArrayList<Long>()
+            val fields = linkedSetOf<String>()
             for (t in st.tracks) {
                 val remote = matchRemote(t, detail, st.tracks.size)
                 val old = store.get(t.id) ?: MetadataStore.Override()
-                var title = old.title
-                var artist = old.artist
-                var album = old.album
-                var year = old.year
-                var cover = old.coverPath
-                var albumArtist = old.albumArtist
+                var n = old
+                var any = false
+                fun mark(name: String) { any = true; fields.add(name) }
 
                 if (overwrite || t.albumArtist == null) {
                     val aa = if (st.perTrack) c.artist else detail.artist
-                    if (aa.isNotBlank()) albumArtist = aa
+                    if (aa.isNotBlank() && aa != t.albumArtist) { n = n.copy(albumArtist = aa); mark("artista dell'album") }
                 }
                 if (overwrite || t.albumMissing) {
-                    if (detail.title.isNotBlank()) album = detail.title
+                    if (detail.title.isNotBlank() && detail.title != t.album) { n = n.copy(album = detail.title); mark("album") }
                 }
                 if (overwrite || t.artistMissing) {
-                    val a = if (st.perTrack) c.artist else (remote?.artist?.ifBlank { null } ?: detail.artist)
-                    if (a.isNotBlank()) artist = a
+                    // Senza un brano riconosciuto non si tocca l'artista già scritto, per non perdere gli ospiti.
+                    val a = if (st.perTrack) c.artist
+                    else remote?.artist?.ifBlank { null } ?: if (t.artistMissing) detail.artist else null
+                    if (!a.isNullOrBlank() && a != t.artist) { n = n.copy(artist = a); mark("artista") }
                 }
                 if (overwrite || t.titleMissing) {
                     val newTitle = if (st.perTrack) c.recordingTitle else remote?.title
-                    if (!newTitle.isNullOrBlank()) title = newTitle
+                    if (!newTitle.isNullOrBlank() && newTitle != t.title) { n = n.copy(title = newTitle); mark("titolo") }
                 }
-                if (detail.year > 0 && (overwrite || t.year == 0)) year = detail.year
-                if (coverFile != null) cover = coverFile.absolutePath
+                if (detail.year > 0 && (overwrite || t.year == 0) && detail.year != t.year) {
+                    n = n.copy(year = detail.year); mark("anno")
+                }
+                if (coverFile != null) { n = n.copy(coverPath = coverFile.absolutePath); mark("copertina") }
 
-                store.put(
-                    t.id,
-                    old.copy(title = title, artist = artist, album = album, year = year, coverPath = cover, albumArtist = albumArtist),
-                )
-                changed++
+                if (any) {
+                    store.put(t.id, n)
+                    ids.add(t.id)
+                }
             }
             store.save()
-            changed
+            Applied(ids, fields, withCover && coverBytes == null)
         }
     }
 

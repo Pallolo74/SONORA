@@ -570,7 +570,7 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
 fun LookupHost(vm: PlayerViewModel) {
     val st = vm.lookup ?: return
     var selected by remember(st.candidates) { mutableStateOf<Candidate?>(null) }
-    var overwrite by remember { mutableStateOf(false) }
+    var overwrite by remember { mutableStateOf(true) }
     var withCover by remember { mutableStateOf(true) }
 
     AlertDialog(
@@ -589,10 +589,10 @@ fun LookupHost(vm: PlayerViewModel) {
                 st.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 st.candidates.forEach { c ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !st.busy) { selected = c },
+                        Modifier.fillMaxWidth().clickable(enabled = !st.busy) { selected = c; vm.selectCandidate(c) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = selected == c, onClick = { selected = c }, enabled = !st.busy)
+                        RadioButton(selected = selected == c, onClick = { selected = c; vm.selectCandidate(c) }, enabled = !st.busy)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 c.recordingTitle?.let { "$it · ${c.title}" } ?: c.title,
@@ -616,6 +616,34 @@ fun LookupHost(vm: PlayerViewModel) {
                 }
                 if (st.candidates.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    if (selected != null) {
+                        val d = st.detail
+                        when {
+                            st.detailLoading -> Text(
+                                "Leggo i dettagli del risultato…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            d != null -> {
+                                val matched = vm.matchedCount(st)
+                                Text(
+                                    "Verrà applicato: “${d.title}”" +
+                                        (if (d.artist.isNotBlank()) " di ${d.artist}" else "") +
+                                        (if (d.year > 0) ", ${d.year}" else "") +
+                                        ", ${d.tracks.size} brani." +
+                                        if (!st.perTrack) " Brani riconosciuti: $matched di ${st.tracks.size}." else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (!st.perTrack && matched == 0) {
+                                    Text(
+                                        "Nessun titolo coincide: album, artista, anno e copertina vengono applicati, i titoli dei brani no.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth().clickable(enabled = !st.busy) { withCover = !withCover },
                         verticalAlignment = Alignment.CenterVertically,
@@ -628,7 +656,7 @@ fun LookupHost(vm: PlayerViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(checked = overwrite, onCheckedChange = { overwrite = it }, enabled = !st.busy)
-                        Text("Sostituisci anche i tag già presenti")
+                        Text("Sostituisci i tag già presenti")
                     }
                     Text(
                         "Dopo l'applicazione Android chiede il permesso di scrivere i dati nei file audio.",
