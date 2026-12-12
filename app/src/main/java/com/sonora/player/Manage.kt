@@ -667,3 +667,30 @@ fun ArtistDetailScreen(
     }
     AlbumEditHost(vm, editingKey, onClose = { editingKey = null })
 }
+
+
+// ---------------------------------------------------------------- impostazioni
+
+@Composable
+fun SettingsDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val version = remember {
+        try {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "${info.versionName} (${info.longVersionCode})"
+        } catch (_: Exception) {
+            "non disponibile"
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Impostazioni") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Versione dell'app", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Sonora $version", style = MaterialTheme.typography.bodyLarge)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
+    )
+}

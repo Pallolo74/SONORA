@@ -31,6 +31,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -96,6 +97,7 @@ fun SonoraApp(vm: PlayerViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     // Posizione di scorrimento e ricerche vivono qui, così restano quando si entra in un album e si torna indietro.
     val songsState = rememberLazyListState()
@@ -132,6 +134,9 @@ fun SonoraApp(vm: PlayerViewModel) {
         return
     }
 
+    if (showSettings) SettingsDialog { showSettings = false }
+
+    CompositionLocalProvider(LocalOpenSettings provides { showSettings = true }) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -181,6 +186,7 @@ fun SonoraApp(vm: PlayerViewModel) {
                 }
             }
         }
+    }
     }
     Overlays(vm)
 }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
@@ -70,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -159,6 +161,9 @@ fun Cover(track: Track?, modifier: Modifier = Modifier, px: Int = 160, radius: D
     }
 }
 
+/** Apre le impostazioni; l'intestazione mostra l'ingranaggio solo se è impostata. */
+internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 internal fun Header(title: String, subtitle: String? = null, action: @Composable () -> Unit = {}) {
     Row(
@@ -172,6 +177,11 @@ internal fun Header(title: String, subtitle: String? = null, action: @Composable
             }
         }
         action()
+        LocalOpenSettings.current?.let { open ->
+            IconButton(onClick = open) {
+                Icon(Icons.Filled.Settings, contentDescription = "Impostazioni")
+            }
+        }
     }
 }
 
