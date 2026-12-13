@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -111,6 +112,17 @@ object WidgetUpdater {
         }
     }
 
+    /** Icona dei comandi disegnata con il colore chiaro, così non dipende dal tema del launcher. */
+    private fun icon(ctx: Context, res: Int): Bitmap {
+        val size = (32 * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(48)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val d = ContextCompat.getDrawable(ctx, res)?.mutate() ?: return bmp
+        d.setTint(0xFFE7EEF3.toInt())
+        d.setBounds(0, 0, size, size)
+        d.draw(Canvas(bmp))
+        return bmp
+    }
+
     private fun broadcast(ctx: Context, action: String, code: Int): PendingIntent {
         val i = Intent(ctx, SonoraWidget::class.java).setAction(action)
         return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -129,16 +141,18 @@ object WidgetUpdater {
             views.setTextViewText(R.id.widget_title, title)
             views.setTextViewText(R.id.widget_artist, sp.getString("artist", "").orEmpty())
             val playing = sp.getBoolean("playing", false)
-            views.setImageViewResource(R.id.widget_play, if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
+            views.setImageViewBitmap(R.id.widget_play, icon(ctx, if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play))
             val cover = File(ctx.cacheDir, "widget_cover.jpg")
             val bmp = if (cover.exists()) BitmapFactory.decodeFile(cover.path) else null
             if (bmp != null) views.setImageViewBitmap(R.id.widget_cover, bmp) else views.setImageViewResource(R.id.widget_cover, 0)
         } else {
             views.setTextViewText(R.id.widget_title, ctx.getString(R.string.app_name))
             views.setTextViewText(R.id.widget_artist, ctx.getString(R.string.widget_idle))
-            views.setImageViewResource(R.id.widget_play, R.drawable.ic_widget_play)
+            views.setImageViewBitmap(R.id.widget_play, icon(ctx, R.drawable.ic_widget_play))
             views.setImageViewResource(R.id.widget_cover, 0)
         }
+        views.setImageViewBitmap(R.id.widget_prev, icon(ctx, R.drawable.ic_widget_prev))
+        views.setImageViewBitmap(R.id.widget_next, icon(ctx, R.drawable.ic_widget_next))
 
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
