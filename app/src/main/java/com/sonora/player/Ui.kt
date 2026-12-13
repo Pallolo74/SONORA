@@ -88,6 +88,8 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.Delete
 
 // ---------------------------------------------------------------- utilità
 
@@ -164,28 +166,54 @@ fun Cover(track: Track?, modifier: Modifier = Modifier, px: Int = 160, radius: D
 /** Apre le impostazioni; l'intestazione mostra l'ingranaggio solo se è impostata. */
 internal val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** Dati della ricerca di una schermata: l'intestazione mostra la lente e, toccandola, una riga di ricerca. */
+internal class SearchSpec(val query: String, val onChange: (String) -> Unit, val hint: String)
+
 @Composable
-internal fun Header(title: String, subtitle: String? = null, action: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Header(
+    title: String,
+    subtitle: String? = null,
+    search: SearchSpec? = null,
+    action: @Composable () -> Unit = {},
+) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    val shown = search != null && (open || search.query.isNotEmpty())
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                if (subtitle != null) {
+                    Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            action()
+            if (search != null) {
+                IconButton(onClick = {
+                    if (shown) {
+                        search.onChange("")
+                        open = false
+                    } else {
+                        open = true
+                    }
+                }) {
+                    Icon(
+                        if (shown) Icons.Filled.Close else Icons.Filled.Search,
+                        contentDescription = if (shown) "Chiudi la ricerca" else "Cerca",
+                    )
+                }
+            }
+            LocalOpenSettings.current?.let { openSettings ->
+                IconButton(onClick = openSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Impostazioni")
+                }
             }
         }
-        action()
-        LocalOpenSettings.current?.let { open ->
-            IconButton(onClick = open) {
-                Icon(Icons.Filled.Settings, contentDescription = "Impostazioni")
-            }
-        }
+        if (shown && search != null) CompactSearch(search.query, search.onChange, search.hint)
     }
 }
-
-// ---------------------------------------------------------------- permessi
 
 @Composable
 fun PermissionScreen(onAsk: () -> Unit) {
@@ -216,11 +244,20 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
         else vm.tracks.filter { "${it.title} ${it.artist} ${it.album}".lowercase().contains(q) }
     }
     val letters = remember(filtered) { filtered.map { Library.indexLetter(it.title) } }
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<Long>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Header(
             "Sonora",
             if (vm.tracks.isEmpty()) null else "${filtered.size} brani",
+            search = SearchSpec(query, onQueryChange, "Cerca titolo, artista o album"),
         ) {
+            if (vm.tracks.isNotEmpty() && !selecting) {
+                IconButton(onClick = { selecting = true; picked = emptySet() }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Scegli brani da eliminare")
+                }
+            }
             if (vm.pendingEdits > 0) {
                 IconButton(onClick = { vm.flushAll() }) {
                     Icon(
@@ -232,7 +269,15 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
             }
             IconButton(onClick = { vm.loadLibrary() }) { Icon(Icons.Filled.Refresh, contentDescription = "Aggiorna la libreria") }
         }
-        SearchField(query, onQueryChange, "Cerca titolo, artista o album")
+        if (selecting) {
+            SelectionBar(
+                count = picked.size,
+                total = filtered.size,
+                onAll = { picked = if (picked.size == filtered.size) emptySet() else filtered.map { it.id }.toSet() },
+                onCancel = { selecting = false; picked = emptySet() },
+                onDelete = { confirmDelete = true },
+            )
+        }
         if (vm.pendingEdits > 0) {
             Text(
                 "${vm.pendingEdits} brani hanno modifiche non ancora scritte nei file. Tocca il pulsante di salvataggio in alto.",
@@ -250,15 +295,36 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
                     TrackRow(
                         t = t,
                         selected = vm.currentTrack?.id == t.id,
-                        onClick = { vm.playFrom(filtered, i) },
+                        onClick = {
+                            if (selecting) picked = if (t.id in picked) picked - t.id else picked + t.id
+                            else vm.playFrom(filtered, i)
+                        },
+                        selectMode = selecting,
+                        checked = t.id in picked,
                     ) {
-                        IconButton(onClick = { editingTrack = t }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!selecting) {
+                            IconButton(onClick = { editingTrack = t }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    if (confirmDelete) {
+        val chosen = filtered.filter { it.id in picked }
+        ConfirmDeleteDialog(
+            title = if (chosen.size == 1) "Eliminare il brano?" else "Eliminare ${chosen.size} brani?",
+            text = "I brani scelti vengono spostati nel cestino di Android, da cui puoi recuperarli per un certo periodo.",
+            onConfirm = {
+                confirmDelete = false
+                selecting = false
+                picked = emptySet()
+                vm.deleteTracks(chosen)
+            },
+            onDismiss = { confirmDelete = false },
+        )
     }
     editingTrack?.let { t ->
         EditTrackDialog(
@@ -293,6 +359,8 @@ internal fun TrackRow(
     selected: Boolean,
     onClick: () -> Unit,
     showNumber: Boolean = false,
+    selectMode: Boolean = false,
+    checked: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -300,6 +368,9 @@ internal fun TrackRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (selectMode) {
+            Checkbox(checked = checked, onCheckedChange = { onClick() })
+        }
         if (showNumber) {
             Text(
                 if (t.trackNo > 0) t.trackNo.toString() else "–",
@@ -391,7 +462,11 @@ fun AlbumsScreen(
     val letters = remember(filtered) { filtered.map { Library.indexLetter(it.name) } }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Album", if (vm.albums.isEmpty()) null else "${filtered.size} album") {
+        Header(
+            "Album",
+            if (vm.albums.isEmpty()) null else "${filtered.size} album",
+            search = SearchSpec(query, onQueryChange, "Cerca album, artista o brano"),
+        ) {
             if (selecting) {
                 TextButton(onClick = { selecting = false; selected = emptySet() }) { Text("Annulla") }
                 TextButton(enabled = selected.size >= 2, onClick = { showMerge = true }) { Text("Unisci (${selected.size})") }
@@ -399,7 +474,6 @@ fun AlbumsScreen(
                 TextButton(onClick = { selecting = true }) { Text("Unisci") }
             }
         }
-        SearchField(query, onQueryChange, "Cerca album, artista o brano")
         if (selecting) {
             Text(
                 "Seleziona due o più album da unire. Puoi cercare e selezionare anche album diversi.",
@@ -454,6 +528,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
     }
     var editingAlbum by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<Track?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<Long>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val loop = vm.albumLoops[album.key] == true
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -461,7 +539,21 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Torna indietro", modifier = Modifier.size(28.dp)) }
-            Text("Album", style = MaterialTheme.typography.titleMedium)
+            Text("Album", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (!selecting && album.tracks.size > 1) {
+                IconButton(onClick = { selecting = true; picked = emptySet() }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Scegli brani da eliminare")
+                }
+            }
+        }
+        if (selecting) {
+            SelectionBar(
+                count = picked.size,
+                total = album.tracks.size,
+                onAll = { picked = if (picked.size == album.tracks.size) emptySet() else album.tracks.map { it.id }.toSet() },
+                onCancel = { selecting = false; picked = emptySet() },
+                onDelete = { confirmDelete = true },
+            )
         }
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -491,10 +583,18 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.playFrom(album.tracks, 0) }) {
+                        Button(onClick = { vm.playAlbum(album, 0) }) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("Riproduci")
+                        }
+                        if (!album.unknown) {
+                            FilterChip(
+                                selected = loop,
+                                onClick = { vm.setAlbumLoop(album.key, !loop) },
+                                label = { Text("Ripeti disco") },
+                                leadingIcon = { Icon(Icons.Filled.Repeat, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            )
                         }
                         if (!album.unknown) {
                             FilledTonalButton(onClick = { vm.startLookup(album.tracks, perTrack = false) }) {
@@ -524,15 +624,22 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                     t = t,
                     selected = vm.currentTrack?.id == t.id,
                     showNumber = !album.unknown,
-                    onClick = { vm.playFrom(album.tracks, i) },
+                    onClick = {
+                        if (selecting) picked = if (t.id in picked) picked - t.id else picked + t.id
+                        else vm.playAlbum(album, i)
+                    },
+                    selectMode = selecting,
+                    checked = t.id in picked,
                 ) {
-                    if (t.needsInfo) {
-                        IconButton(onClick = { vm.startLookup(listOf(t), perTrack = true) }) {
-                            Icon(Icons.Filled.Search, contentDescription = "Cerca online le informazioni di ${t.title}", tint = MaterialTheme.colorScheme.primary)
+                    if (!selecting) {
+                        if (t.needsInfo) {
+                            IconButton(onClick = { vm.startLookup(listOf(t), perTrack = true) }) {
+                                Icon(Icons.Filled.Search, contentDescription = "Cerca online le informazioni di ${t.title}", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
-                    }
-                    IconButton(onClick = { editingTrack = t }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        IconButton(onClick = { editingTrack = t }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -540,6 +647,20 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
         }
     }
 
+    if (confirmDelete) {
+        val chosen = album.tracks.filter { it.id in picked }
+        ConfirmDeleteDialog(
+            title = if (chosen.size == 1) "Eliminare il brano?" else "Eliminare ${chosen.size} brani?",
+            text = "I brani scelti vengono spostati nel cestino di Android, da cui puoi recuperarli per un certo periodo.",
+            onConfirm = {
+                confirmDelete = false
+                selecting = false
+                picked = emptySet()
+                vm.deleteTracks(chosen)
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
     if (editingAlbum) {
         EditAlbumDialog(
             album = album,
@@ -717,6 +838,18 @@ fun MiniPlayer(vm: PlayerViewModel, onOpen: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = { vm.cycleRepeat() }) {
+                    val on = vm.repeatMode != Player.REPEAT_MODE_OFF
+                    Icon(
+                        if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = when (vm.repeatMode) {
+                            Player.REPEAT_MODE_ALL -> "Ripeti tutto attivo"
+                            Player.REPEAT_MODE_ONE -> "Ripeti un brano attivo"
+                            else -> "Ripetizione disattivata"
+                        },
+                        tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = { vm.togglePlay() }) {

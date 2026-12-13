@@ -70,6 +70,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 
 // ---------------------------------------------------------------- utilità
 
@@ -91,23 +95,75 @@ fun artistMatches(g: ArtistGroup, q: String): Boolean {
     return g.albums.any { albumMatches(it, s) }
 }
 
+/** Ricerca su una sola riga, bassa, che compare sotto l'intestazione. */
 @Composable
-fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-            if (value.isNotEmpty()) {
-                IconButton(onClick = { onChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Cancella la ricerca")
-                }
+fun CompactSearch(value: String, onChange: (String) -> Unit, placeholder: String) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            focus.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.Search,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
-        },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    )
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(onClick = { onChange("") }, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Cancella la ricerca", modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+/** Barra mostrata durante la selezione dei brani da eliminare. */
+@Composable
+fun SelectionBar(count: Int, total: Int, onAll: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            if (count == 0) "Scegli i brani" else "$count selezionati",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextButton(onClick = onAll) { Text(if (count == total && total > 0) "Nessuno" else "Tutti") }
+        TextButton(onClick = onCancel) { Text("Annulla") }
+        Button(
+            onClick = onDelete,
+            enabled = count > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+        ) { Text("Elimina") }
+    }
 }
 
 @Composable
@@ -581,8 +637,11 @@ fun ArtistsScreen(
     val filtered = remember(vm.artists, query) { vm.artists.filter { artistMatches(it, query) } }
     val letters = remember(filtered) { filtered.map { Library.indexLetter(it.name) } }
     Column(Modifier.fillMaxSize()) {
-        Header("Artisti", if (vm.artists.isEmpty()) null else "${filtered.size} artisti")
-        SearchField(query, onQueryChange, "Cerca artista, album o brano")
+        Header(
+            "Artisti",
+            if (vm.artists.isEmpty()) null else "${filtered.size} artisti",
+            search = SearchSpec(query, onQueryChange, "Cerca artista, album o brano"),
+        )
         when {
             vm.artists.isEmpty() -> EmptyNote("Gli artisti compaiono qui quando la libreria è caricata.")
             filtered.isEmpty() -> EmptyNote("Nessun risultato per “$query”.")

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -28,6 +29,14 @@ class MusicService : MediaSessionService() {
             .build()
         SleepTimer.attach(player)
 
+        // Il widget della schermata iniziale segue il brano e lo stato di riproduzione.
+        WidgetUpdater.setActive(this, true)
+        player.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                WidgetUpdater.update(this@MusicService, p)
+            }
+        })
+
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -43,6 +52,7 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        WidgetUpdater.setActive(this, false)
         SleepTimer.detach()
         session?.let {
             it.player.release()

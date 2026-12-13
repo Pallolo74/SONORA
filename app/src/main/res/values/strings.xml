@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sonora</string>
+    <string name="widget_description">Lettore con copertina e comandi di riproduzione</string>
+    <string name="widget_idle">Tocca per aprire</string>
+    <string name="widget_prev">Brano precedente</string>
+    <string name="widget_play">Riproduci o metti in pausa</string>
+    <string name="widget_next">Brano successivo</string>
 </resources>

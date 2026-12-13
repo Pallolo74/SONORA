@@ -28,6 +28,8 @@ import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import android.content.Context
+import androidx.compose.runtime.mutableStateMapOf
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -79,18 +81,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     enum class UseAs { RINGTONE, ALARM_DEFAULT, ALARM_NEW }
     private val writtenPaths = ArrayList<String>()
 
+    private val prefs by lazy { getApplication<Application>().getSharedPreferences("sonora", Context.MODE_PRIVATE) }
+
+    /** Dischi per cui l'utente ha scelto se ripeterli (true) oppure no (false). */
+    val albumLoops = mutableStateMapOf<String, Boolean>()
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
     }
 
     init {
         val ctx = getApplication<Application>()
+        prefs.all.forEach { (k, v) ->
+            if (k.startsWith("loop:") && v is Boolean) albumLoops[k.removePrefix("loop:")] = v
+        }
         val token = SessionToken(ctx, ComponentName(ctx, MusicService::class.java))
         val future = MediaController.Builder(ctx, token).buildAsync()
         future.addListener({
             try {
                 val c = future.get()
                 controller = c
+                // Servizio appena avviato: riprende la ripetizione scelta l'ultima volta.
+                val saved = prefs.getInt("repeat", -1)
+                if (saved >= 0 && c.mediaItemCount == 0) c.repeatMode = saved
                 c.addListener(listener)
                 refresh()
             } catch (_: Exception) {
@@ -152,6 +165,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
+    /** Avvia un album applicando la scelta "Ripeti disco", se l'utente ne ha fatta una. */
+    fun playAlbum(album: AlbumGroup, startIndex: Int) {
+        val c = controller ?: return
+        albumLoops[album.key]?.let { loop ->
+            c.repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+            prefs.edit().putInt("repeat", c.repeatMode).apply()
+        }
+        playFrom(album.tracks, startIndex)
+    }
+
+    fun setAlbumLoop(key: String, on: Boolean) {
+        albumLoops[key] = on
+        prefs.edit().putBoolean("loop:$key", on).apply()
+        // Se questo disco è in riproduzione, la scelta vale subito.
+        val c = controller ?: return
+        val album = albums.firstOrNull { it.key == key } ?: return
+        if (album.tracks.any { it.id == currentTrack?.id }) {
+            c.repeatMode = if (on) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+            prefs.edit().putInt("repeat", c.repeatMode).apply()
+        }
+    }
+
     fun togglePlay() {
         val c = controller ?: return
         if (c.mediaItemCount == 0) {
@@ -180,6 +215,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+        prefs.edit().putInt("repeat", c.repeatMode).apply()
     }
 
     fun seekToFraction(f: Float) {
