@@ -389,7 +389,7 @@ internal fun TrackRow(
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                "${t.artist} · ${fmt(t.durationMs)}",
+                "${t.artist} · ${fmt(t.durationMs)}" + if (t.needsInfo) " · manca: ${t.missingLabel}" else "",
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,

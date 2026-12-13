@@ -735,12 +735,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    /** Titolo confrontabile: senza accenti, parentesi, "feat." e punteggiatura. */
+    private fun norm(s: String): String {
+        val plain = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+        val stripped = plain
+            .replace(Regex("[(\\[].*?[)\\]]"), " ")
+            .replace(Regex("\\b(feat|ft|featuring)\\b.*$"), " ")
+            .filter { it.isLetterOrDigit() }
+        return stripped.ifEmpty { plain.filter { it.isLetterOrDigit() } }
+    }
 
     private fun matchRemote(t: Track, d: ReleaseDetail, localCount: Int): RemoteTrack? {
         if (!t.titleMissing) {
             val n = norm(t.title)
             d.tracks.firstOrNull { norm(it.title) == n }?.let { return it }
+            if (n.length >= 4) {
+                d.tracks.firstOrNull { val r = norm(it.title); r.length >= 4 && (r.contains(n) || n.contains(r)) }
+                    ?.let { return it }
+            }
         }
         if (t.trackNo > 0 && localCount >= 2) {
             d.tracks.firstOrNull { it.number == t.trackNo }?.let { return it }

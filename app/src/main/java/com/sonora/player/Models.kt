@@ -28,6 +28,14 @@ data class Track(
     val mediaId: String get() = id.toString()
     val needsInfo: Boolean get() = titleMissing || artistMissing || albumMissing
 
+    /** Cosa manca, per mostrarlo accanto al brano. */
+    val missingLabel: String
+        get() = listOfNotNull(
+            if (titleMissing) "titolo" else null,
+            if (artistMissing) "artista" else null,
+            if (albumMissing) "album" else null,
+        ).joinToString(", ")
+
     fun toMediaItem(): MediaItem {
         val artwork: Uri = if (coverPath != null) {
             Uri.fromFile(File(coverPath))

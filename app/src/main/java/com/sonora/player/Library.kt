@@ -68,15 +68,18 @@ object Library {
                 val base = display.substringBeforeLast('.')
                 val ext = if (display.contains('.')) display.substringAfterLast('.').lowercase() else ""
 
-                var titleMissing = title.isBlank() || title == base
+                val titleBlank = title.isBlank()
+                val titleIsFileName = title == base
+                var titleMissing = false
                 var artistMissing = artist.isBlank() || artist == UNKNOWN
                 var albumMissing = album.isBlank() || album == UNKNOWN
                 var cover: String? = null
                 var albumArtist: String? = c.getString(9)?.takeIf { it.isNotBlank() && it != UNKNOWN }
 
+                var titleFromOverride = false
                 val ov = store.get(id)
                 if (ov != null) {
-                    ov.title?.let { title = it; titleMissing = false }
+                    ov.title?.let { title = it; titleFromOverride = true }
                     ov.artist?.let { artist = it; artistMissing = false }
                     ov.album?.let { album = it; albumMissing = false }
                     ov.year?.let { year = it }
@@ -85,6 +88,9 @@ object Library {
                     cover = ov.coverPath
                 }
 
+                // Un titolo uguale al nome del file conta come mancante solo se mancano anche artista o album:
+                // molti file sono nominati esattamente come il brano.
+                titleMissing = !titleFromOverride && (titleBlank || (titleIsFileName && (artistMissing || albumMissing)))
                 if (titleMissing) title = base.replace('_', ' ').ifBlank { "Brano senza titolo" }
                 if (artistMissing) artist = UNKNOWN_ARTIST
                 if (albumMissing) album = UNKNOWN_ALBUM
