@@ -11,8 +11,8 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 30
         targetSdk = 34
-        versionCode = 12
-        versionName = "6.2"
+        versionCode = 13
+        versionName = "7.0"
     }
 
     // Firma fissa: ogni APK compilato da GitHub può aggiornare quello già installato.

@@ -74,6 +74,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material.icons.filled.Share
 
 // ---------------------------------------------------------------- utilità
 
@@ -145,7 +146,14 @@ fun CompactSearch(value: String, onChange: (String) -> Unit, placeholder: String
 
 /** Barra mostrata durante la selezione dei brani da eliminare. */
 @Composable
-fun SelectionBar(count: Int, total: Int, onAll: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit) {
+fun SelectionBar(
+    count: Int,
+    total: Int,
+    onAll: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+    onShare: (() -> Unit)? = null,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -157,6 +165,11 @@ fun SelectionBar(count: Int, total: Int, onAll: () -> Unit, onCancel: () -> Unit
             style = MaterialTheme.typography.bodyMedium,
         )
         TextButton(onClick = onAll) { Text(if (count == total && total > 0) "Nessuno" else "Tutti") }
+        if (onShare != null) {
+            IconButton(onClick = onShare, enabled = count > 0) {
+                Icon(Icons.Filled.Share, contentDescription = "Condividi i brani scelti")
+            }
+        }
         TextButton(onClick = onCancel) { Text("Annulla") }
         Button(
             onClick = onDelete,
@@ -414,6 +427,7 @@ fun EditAlbumDialog(
     album: AlbumGroup,
     onSave: (name: String, artist: String, year: Int?, artistToMissing: Boolean, coverUri: Uri?, resetCover: Boolean) -> Unit,
     onDelete: () -> Unit,
+    onShare: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -494,6 +508,7 @@ fun EditAlbumDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = onShare) { Text("Condividi l'album…") }
                 TextButton(
                     onClick = { confirmDelete = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -528,6 +543,7 @@ fun EditTrackDialog(
     onSave: (title: String, artist: String, album: String, trackNo: Int?) -> Unit,
     onDelete: () -> Unit,
     onUseAs: () -> Unit,
+    onShare: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -575,6 +591,7 @@ fun EditTrackDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = onShare) { Text("Condividi il brano…") }
                 TextButton(onClick = onUseAs) { Text("Usa come suoneria o sveglia…") }
                 TextButton(
                     onClick = { confirmDelete = true },
@@ -610,6 +627,7 @@ fun AlbumEditHost(
     onRekey: (String) -> Unit = {},
 ) {
     val album = key?.let { k -> vm.albums.firstOrNull { it.key == k } } ?: return
+    val ctx = LocalContext.current
     EditAlbumDialog(
         album = album,
         onSave = { name, artist, year, toMissing, coverUri, reset ->
@@ -619,6 +637,10 @@ fun AlbumEditHost(
         onDelete = {
             onClose()
             vm.deleteTracks(album.tracks)
+        },
+        onShare = {
+            onClose()
+            ShareHelper.share(ctx, album.tracks, if (album.unknown) "" else album.name)
         },
         onDismiss = onClose,
     )

@@ -26,7 +26,7 @@ object RingtoneHelper {
     fun settingsIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
 
-    private fun mimeOf(ext: String) = when (ext.lowercase()) {
+    fun mimeOf(ext: String) = when (ext.lowercase()) {
         "mp3" -> "audio/mpeg"
         "m4a", "m4b", "mp4" -> "audio/mp4"
         "aac" -> "audio/aac"

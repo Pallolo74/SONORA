@@ -90,6 +90,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
 
 // ---------------------------------------------------------------- utilità
 
@@ -247,6 +248,7 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<Long>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         Header(
             "Sonora",
@@ -276,6 +278,7 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
                 onAll = { picked = if (picked.size == filtered.size) emptySet() else filtered.map { it.id }.toSet() },
                 onCancel = { selecting = false; picked = emptySet() },
                 onDelete = { confirmDelete = true },
+                onShare = { ShareHelper.share(ctx, filtered.filter { it.id in picked }) },
             )
         }
         if (vm.pendingEdits > 0) {
@@ -340,6 +343,10 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
             onUseAs = {
                 editingTrack = null
                 vm.openUseAs(t)
+            },
+            onShare = {
+                editingTrack = null
+                ShareHelper.share(ctx, listOf(t), t.title)
             },
             onDismiss = { editingTrack = null },
         )
@@ -532,6 +539,7 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
     var picked by remember { mutableStateOf(setOf<Long>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val loop = vm.albumLoops[album.key] == true
+    val ctx = LocalContext.current
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -540,6 +548,11 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
         ) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Torna indietro", modifier = Modifier.size(28.dp)) }
             Text("Album", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (!selecting) {
+                IconButton(onClick = { ShareHelper.share(ctx, album.tracks, if (album.unknown) "" else album.name) }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Condividi l'album")
+                }
+            }
             if (!selecting && album.tracks.size > 1) {
                 IconButton(onClick = { selecting = true; picked = emptySet() }) {
                     Icon(Icons.Filled.Delete, contentDescription = "Scegli brani da eliminare")
@@ -553,6 +566,7 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                 onAll = { picked = if (picked.size == album.tracks.size) emptySet() else album.tracks.map { it.id }.toSet() },
                 onCancel = { selecting = false; picked = emptySet() },
                 onDelete = { confirmDelete = true },
+                onShare = { ShareHelper.share(ctx, album.tracks.filter { it.id in picked }) },
             )
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -672,6 +686,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                 editingAlbum = false
                 vm.deleteTracks(album.tracks)
             },
+            onShare = {
+                editingAlbum = false
+                ShareHelper.share(ctx, album.tracks, if (album.unknown) "" else album.name)
+            },
             onDismiss = { editingAlbum = false },
         )
     }
@@ -689,6 +707,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
             onUseAs = {
                 editingTrack = null
                 vm.openUseAs(t)
+            },
+            onShare = {
+                editingTrack = null
+                ShareHelper.share(ctx, listOf(t), t.title)
             },
             onDismiss = { editingTrack = null },
         )
