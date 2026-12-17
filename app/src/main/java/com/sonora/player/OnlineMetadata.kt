@@ -56,6 +56,9 @@ object OnlineMetadata {
         }
     }
 
+    /** Scarica un indirizzo qualsiasi con le stesse regole delle altre richieste. */
+    suspend fun httpGet(url: String): ByteArray? = fetch(url, false)
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private fun lucene(s: String) = s.replace("\\", " ").replace("\"", " ").trim()
 

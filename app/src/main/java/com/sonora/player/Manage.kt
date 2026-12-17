@@ -75,6 +75,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.Switch
 
 // ---------------------------------------------------------------- utilità
 
@@ -648,6 +650,32 @@ fun AlbumEditHost(
 
 // ---------------------------------------------------------------- artisti
 
+/** Foto dell'artista. Mentre non c'è, o se non si trova, mostra la copertina di un suo album. */
+@Composable
+fun ArtistAvatar(artist: ArtistGroup, size: Dp) {
+    val ctx = LocalContext.current
+    var bmp by remember(artist.name) { mutableStateOf(ArtistImages.peek(artist.name)) }
+    LaunchedEffect(artist.name) {
+        if (bmp == null) bmp = ArtistImages.get(ctx, artist.name)
+    }
+    val b = bmp
+    if (b != null) {
+        Image(
+            bitmap = b.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(size).clip(CircleShape),
+        )
+    } else {
+        Cover(
+            track = artist.albums.firstOrNull()?.tracks?.firstOrNull(),
+            modifier = Modifier.size(size),
+            px = 128,
+            radius = size / 2,
+        )
+    }
+}
+
 @Composable
 fun ArtistsScreen(
     vm: PlayerViewModel,
@@ -674,16 +702,7 @@ fun ArtistsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                g.name.firstOrNull()?.uppercase() ?: "♪",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        ArtistAvatar(g, 48.dp)
                         Column(Modifier.weight(1f)) {
                             Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             Text(
@@ -724,12 +743,17 @@ fun ArtistDetailScreen(
             Text("Artisti", style = MaterialTheme.typography.titleMedium)
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(
-                "${artist.albums.size} album · ${artist.trackCount} brani",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ArtistAvatar(artist, 72.dp)
+                Column {
+                    Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${artist.albums.size} album · ${artist.trackCount} brani",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Row {
                 Button(onClick = { vm.playFrom(artist.albums.flatMap { it.tracks }, 0) }) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -767,9 +791,23 @@ fun SettingsDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Impostazioni") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Versione dell'app", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Sonora $version", style = MaterialTheme.typography.bodyLarge)
+            var images by remember { mutableStateOf(ArtistImages.enabled(ctx)) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Versione dell'app", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Sonora $version", style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Foto degli artisti da Internet", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Cerca su Deezer il nome dell'artista e salva la foto sul telefono. Se è spento, si usa la copertina di un album.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = images, onCheckedChange = { images = it; ArtistImages.setEnabled(ctx, it) })
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
