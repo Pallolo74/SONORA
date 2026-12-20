@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.provider.MediaStore
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.TagOptionSingleton
+import org.jaudiotagger.tag.id3.valuepair.TextEncoding
 import org.jaudiotagger.tag.images.AndroidArtwork
 import java.io.File
 import java.io.IOException
@@ -19,6 +21,18 @@ import java.io.IOException
  * (MediaStore.createWriteRequest) per questo brano.
  */
 object TagWriter {
+
+    init {
+        // Nei tag ID3 le lettere accentate andavano scritte in ISO-8859-1 e Android, al momento
+        // di rileggerle, indovinava un'altra codifica: "Guè" diventava "Guč". Con UTF-8 (ID3v2.4)
+        // e UTF-16 (ID3v2.3) la codifica è dichiarata nel file e non si indovina più nulla.
+        TagOptionSingleton.getInstance().apply {
+            setId3v1Save(false)
+            setId3v23DefaultTextEncoding(TextEncoding.UTF_16)
+            setId3v24DefaultTextEncoding(TextEncoding.UTF_8)
+            setResetTextEncodingForExistingFrames(true)
+        }
+    }
 
     /** Formati che la libreria sa leggere e scrivere con tutti i campi. */
     private val SUPPORTED = setOf("mp3", "flac", "m4a", "m4b", "mp4", "ogg", "oga", "wma")
