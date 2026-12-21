@@ -678,9 +678,9 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
     if (editingAlbum) {
         EditAlbumDialog(
             album = album,
-            onSave = { name, artist, year, toMissing, coverUri, reset ->
+            onSave = { name, artist, year, toMissing, toAll, coverUri, reset ->
                 editingAlbum = false
-                vm.editAlbum(album.tracks, name, artist, year, toMissing, coverUri, reset, onRekey)
+                vm.editAlbum(album.tracks, name, artist, year, toMissing, toAll, coverUri, reset, onRekey)
             },
             onDelete = {
                 editingAlbum = false

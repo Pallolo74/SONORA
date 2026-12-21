@@ -8,7 +8,7 @@ Paolo scrive in italiano, vuole risposte semplici in italiano. Il suo Chrome tra
 - Repo: Pallolo74/SONORA, ramo `main` = ultima versione. Ogni push su `main` compila e aggiorna la Release `latest-apk`.
 - Link di installazione: https://github.com/Pallolo74/SONORA/releases/download/latest-apk/app-debug.apk (si installa sopra la versione precedente).
 - Firma fissa: `app/sonora-debug.jks` (alias sonora, password android). Non cambiarla, altrimenti serve disinstallare.
-- Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.1 (14).
+- Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.2 (15).
 - Workflow: `build-apk.yml` (compila e pubblica), `check-v7.yml` (solo compilazione su ramo v7), `release-v7.yml` (cron una tantum, già eseguito e disattivato). Per un push senza ricompilare usare `[skip ci]` nel messaggio.
 - Usare `gh api` REST (GraphQL bloccato). L'host degli artifacts e quelli di iTunes/Deezer non sono raggiungibili dalla sandbox.
 - Prima di pubblicare: controllo parentesi dei file .kt e attesa dell'esito della compilazione su GitHub. Nulla è provato su telefono: dirlo sempre.
@@ -23,7 +23,7 @@ Paolo scrive in italiano, vuole risposte semplici in italiano. Il suo Chrome tra
 - Ui.kt, Manage.kt: schermate e finestre. MusicService.kt, SonoraWidget.kt: riproduzione e widget. RingtoneHelper.kt, ShareHelper.kt.
 
 ## Aperti
-- Risolto in 7.1: "Guè" diventava "Guč" perché i tag ID3 erano scritti in ISO-8859-1 e Android indovinava la codifica. Ora UTF-8/UTF-16. I file già scritti con la 7.0 o prima vanno riscritti: basta correggere l'artista (anche solo ridigitarlo). Idea aperta: pulsante che ripara in blocco gli MP3 già scritti.
+- Risolto in 7.1: "Guè" diventava "Guč" perché i tag ID3 erano scritti in ISO-8859-1 e Android indovinava la codifica. Ora UTF-8/UTF-16. I file già scritti con la 7.0 o prima vanno riscritti: basta riscrivere l'artista su ogni brano: matita dell'album con la casella "Scrivi questo artista su ogni brano" (7.2) oppure matita del singolo brano. La matita dell'album da sola cambia solo l'artista dell'album, non quello dei brani. Idea aperta: pulsante che ripara in blocco gli MP3 già scritti.
 - Idee: Wikipedia come fonte aggiuntiva (foto artisti, anno), volume (cursore, uniformazione tra brani, limite, equalizzatore: chiedere cosa intende), tema del widget, ripresa della riproduzione, ordinamento libreria.
 - Google Play: serve livello API 36, chiave di rilascio, AAB firmato, informativa privacy, test chiuso per account personali. Da chiarire: account personale o società, nome e identificativo del pacchetto.
 - iOS: da riscrivere, valutare dopo Google Play.

@@ -261,6 +261,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         artist: String,
         year: Int?,
         artistToMissing: Boolean,
+        artistToAll: Boolean,
         coverUri: Uri?,
         resetCover: Boolean,
         onDone: (String) -> Unit,
@@ -281,7 +282,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                             old.copy(
                                 album = newName.ifBlank { old.album },
                                 albumArtist = newArtist.ifBlank { old.albumArtist },
-                                artist = if (artistToMissing && t.artistMissing && newArtist.isNotBlank()) newArtist else old.artist,
+                                artist = when {
+                                    newArtist.isBlank() -> old.artist
+                                    artistToAll -> newArtist
+                                    artistToMissing && t.artistMissing -> newArtist
+                                    else -> old.artist
+                                },
                                 year = year ?: old.year,
                                 coverPath = when {
                                     coverFile != null -> coverFile.absolutePath

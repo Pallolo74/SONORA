@@ -427,7 +427,7 @@ fun MergeDialog(
 @Composable
 fun EditAlbumDialog(
     album: AlbumGroup,
-    onSave: (name: String, artist: String, year: Int?, artistToMissing: Boolean, coverUri: Uri?, resetCover: Boolean) -> Unit,
+    onSave: (name: String, artist: String, year: Int?, artistToMissing: Boolean, artistToAll: Boolean, coverUri: Uri?, resetCover: Boolean) -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
@@ -437,6 +437,7 @@ fun EditAlbumDialog(
     var artist by remember { mutableStateOf(editableArtist(album.artist)) }
     var year by remember { mutableStateOf(album.tracks.map { it.year }.firstOrNull { it > 0 }?.toString() ?: "") }
     var artistToMissing by remember { mutableStateOf(true) }
+    var artistToAll by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Uri?>(null) }
     var reset by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
@@ -505,6 +506,13 @@ fun EditAlbumDialog(
                         Text("Usa questo artista anche per i brani che ne sono senza")
                     }
                 }
+                Row(
+                    Modifier.fillMaxWidth().clickable { artistToAll = !artistToAll },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = artistToAll, onCheckedChange = { artistToAll = it })
+                    Text("Scrivi questo artista su ogni brano, al posto di quello che hanno ora")
+                }
                 Text(
                     "I campi vuoti restano invariati. Le modifiche valgono per tutti i ${album.tracks.size} brani e vengono scritte nei file audio.",
                     style = MaterialTheme.typography.bodySmall,
@@ -523,7 +531,7 @@ fun EditAlbumDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(name, artist, year.toIntOrNull()?.takeIf { it in 1000..2999 }, artistToMissing, picked, reset)
+                onSave(name, artist, year.toIntOrNull()?.takeIf { it in 1000..2999 }, artistToMissing, artistToAll, picked, reset)
             }) { Text("Salva") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
@@ -632,9 +640,9 @@ fun AlbumEditHost(
     val ctx = LocalContext.current
     EditAlbumDialog(
         album = album,
-        onSave = { name, artist, year, toMissing, coverUri, reset ->
+        onSave = { name, artist, year, toMissing, toAll, coverUri, reset ->
             onClose()
-            vm.editAlbum(album.tracks, name, artist, year, toMissing, coverUri, reset, onRekey)
+            vm.editAlbum(album.tracks, name, artist, year, toMissing, toAll, coverUri, reset, onRekey)
         },
         onDelete = {
             onClose()
