@@ -785,7 +785,7 @@ fun ArtistDetailScreen(
 // ---------------------------------------------------------------- impostazioni
 
 @Composable
-fun SettingsDialog(onDismiss: () -> Unit) {
+fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val version = remember {
         try {
@@ -800,6 +800,7 @@ fun SettingsDialog(onDismiss: () -> Unit) {
         title = { Text("Impostazioni") },
         text = {
             var images by remember { mutableStateOf(ArtistImages.enabled(ctx)) }
+            var confirmForget by remember { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Versione dell'app", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -815,6 +816,25 @@ fun SettingsDialog(onDismiss: () -> Unit) {
                         )
                     }
                     Switch(checked = images, onCheckedChange = { images = it; ArtistImages.setEnabled(ctx, it) })
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Le tue modifiche a mano", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Quello che scrivi a mano ha sempre la precedenza: né la ricerca online né Android lo cambiano. Brani con modifiche tue: $manualCount.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (manualCount > 0) {
+                        if (confirmForget) {
+                            Text("Tornano i dati scritti nei file. Vuoi continuare?", style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                TextButton(onClick = { confirmForget = false; onForgetManual() }) { Text("Sì, dimentica") }
+                                TextButton(onClick = { confirmForget = false }) { Text("Annulla") }
+                            }
+                        } else {
+                            TextButton(onClick = { confirmForget = true }) { Text("Dimentica le mie modifiche") }
+                        }
+                    }
                 }
             }
         },

@@ -8,10 +8,13 @@ Paolo scrive in italiano, vuole risposte semplici in italiano. Il suo Chrome tra
 - Repo: Pallolo74/SONORA, ramo `main` = ultima versione. Ogni push su `main` compila e aggiorna la Release `latest-apk`.
 - Link di installazione: https://github.com/Pallolo74/SONORA/releases/download/latest-apk/app-debug.apk (si installa sopra la versione precedente).
 - Firma fissa: `app/sonora-debug.jks` (alias sonora, password android). Non cambiarla, altrimenti serve disinstallare.
-- Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.2 (15).
+- Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.3 (16).
 - Workflow: `build-apk.yml` (compila e pubblica), `check-v7.yml` (solo compilazione su ramo v7), `release-v7.yml` (cron una tantum, già eseguito e disattivato). Per un push senza ricompilare usare `[skip ci]` nel messaggio.
 - Usare `gh api` REST (GraphQL bloccato). L'host degli artifacts e quelli di iTunes/Deezer non sono raggiungibili dalla sandbox.
 - Prima di pubblicare: controllo parentesi dei file .kt e attesa dell'esito della compilazione su GitHub. Nulla è provato su telefono: dirlo sempre.
+
+## Regola fondamentale
+Ciò che Paolo scrive a mano ha SEMPRE la precedenza e nessuna funzione automatica lo deve scavalcare (ricerca online, rilettura di Android, deduzioni dell'app). Dalla 7.3 le modifiche a mano stanno in `manual.json` (MetadataStore.getManual/lockManual), restano dopo la scrittura nei file, si applicano per ultime in Library.load e `doApply` salta i campi scritti a mano. L'unico modo per annullarle è il pulsante "Dimentica le mie modifiche" nelle impostazioni. Ogni nuova funzione che cambia i tag deve rispettarla.
 
 ## Codice (app/src/main/java/com/sonora/player/)
 - Library.kt: lettura da MediaStore, raggruppamento album/artisti, artista dell'album (ospiti ignorati, "Artisti vari" solo se nessuno è in metà dei brani).

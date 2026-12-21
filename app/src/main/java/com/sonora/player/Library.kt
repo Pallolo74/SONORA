@@ -77,15 +77,24 @@ object Library {
                 var albumArtist: String? = c.getString(9)?.takeIf { it.isNotBlank() && it != UNKNOWN }
 
                 var titleFromOverride = false
+                fun applyOv(o: MetadataStore.Override) {
+                    o.title?.let { title = it; titleFromOverride = true }
+                    o.artist?.let { artist = it; artistMissing = false }
+                    o.album?.let { album = it; albumMissing = false }
+                    o.year?.let { year = it }
+                    o.trackNo?.let { trackNo = it }
+                    o.albumArtist?.let { albumArtist = it }
+                }
                 val ov = store.get(id)
                 if (ov != null) {
-                    ov.title?.let { title = it; titleFromOverride = true }
-                    ov.artist?.let { artist = it; artistMissing = false }
-                    ov.album?.let { album = it; albumMissing = false }
-                    ov.year?.let { year = it }
-                    ov.trackNo?.let { trackNo = it }
-                    ov.albumArtist?.let { albumArtist = it }
+                    applyOv(ov)
                     cover = ov.coverPath
+                }
+                // Le modifiche fatte a mano hanno sempre l'ultima parola.
+                val mn = store.getManual(id)
+                if (mn != null) {
+                    applyOv(mn)
+                    mn.coverPath?.let { cover = it }
                 }
 
                 // Un titolo uguale al nome del file conta come mancante solo se mancano anche artista o album:

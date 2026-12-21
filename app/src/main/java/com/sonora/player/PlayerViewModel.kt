@@ -126,6 +126,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    var manualEdits by mutableIntStateOf(0); private set
+
+    /** Scelta esplicita dell'utente: le sue modifiche a mano non valgono più e si torna ai dati dei file. */
+    fun forgetManualEdits() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                store.clearAllManual()
+                store.save()
+                store.pruneCovers()
+            }
+            reloadNow()
+            notice = "Le modifiche a mano sono state dimenticate"
+        }
+    }
+
     private suspend fun reloadNow() {
         val ctx = getApplication<Application>()
         val list = withContext(Dispatchers.IO) { Library.load(ctx, store) }
@@ -136,6 +151,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         albums = groups
         artists = byArtist
         pendingEdits = list.count { store.get(it.id) != null }
+        manualEdits = store.manualCount()
         refresh()
     }
 
@@ -275,8 +291,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         val bytes = readImageAsJpeg(it) ?: throw IOException("Immagine non valida")
                         store.saveCover("manual|$newName|${System.currentTimeMillis()}", bytes)
                     }
+                    val inferredArtist = Library.albumArtistOf(target)
                     for (t in target) {
                         val old = store.get(t.id) ?: MetadataStore.Override()
+                        val newTrackArtist = when {
+                            newArtist.isBlank() -> null
+                            artistToAll -> newArtist
+                            artistToMissing && t.artistMissing -> newArtist
+                            else -> null
+                        }
+                        store.lockManual(
+                            t.id,
+                            MetadataStore.Override(
+                                album = newName.takeIf { it.isNotBlank() && it != t.album },
+                                albumArtist = newArtist.takeIf { it.isNotBlank() && it != inferredArtist },
+                                artist = newTrackArtist,
+                                year = year?.takeIf { it != t.year },
+                                coverPath = coverFile?.absolutePath,
+                            ),
+                        )
+                        if (resetCover && coverFile == null) store.clearManualCover(t.id)
                         store.put(
                             t.id,
                             old.copy(
@@ -327,6 +361,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                             trackNo = trackNo ?: old.trackNo,
                         ),
                     )
+                    // Ciò che hai cambiato a mano resta tuo: nessuna ricerca lo sostituirà.
+                    store.lockManual(
+                        t.id,
+                        MetadataStore.Override(
+                            title = title.trim().takeIf { it.isNotBlank() && it != t.title },
+                            artist = artist.trim().takeIf { it.isNotBlank() && it != t.artist },
+                            album = album.trim().takeIf { it.isNotBlank() && it != t.album },
+                            trackNo = trackNo?.takeIf { it != t.trackNo },
+                        ),
+                    )
                     store.save()
                 }
                 reloadNow()
@@ -356,6 +400,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     val all = groups.flatMap { it.tracks }
                     for (t in all) {
                         val old = store.get(t.id) ?: MetadataStore.Override()
+                        store.lockManual(
+                            t.id,
+                            MetadataStore.Override(
+                                album = name,
+                                albumArtist = artist.takeIf { it.isNotBlank() },
+                                coverPath = coverFile?.absolutePath,
+                            ),
+                        )
                         store.put(
                             t.id,
                             old.copy(
@@ -587,7 +639,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         withContext(Dispatchers.IO) {
-            ids.forEach { store.remove(it) }
+            ids.forEach { store.remove(it); store.removeManual(it) }
             store.save()
             store.pruneCovers()
         }
@@ -705,31 +757,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             for (t in st.tracks) {
                 val remote = matchRemote(t, detail, st.tracks.size)
                 val old = store.get(t.id) ?: MetadataStore.Override()
+                val mine = store.getManual(t.id)
                 var n = old
                 var any = false
                 fun mark(name: String) { any = true; fields.add(name) }
 
-                if (overwrite || t.albumArtist == null) {
+                if (mine?.albumArtist == null && (overwrite || t.albumArtist == null)) {
                     val aa = if (st.perTrack) c.artist else detail.artist
                     if (aa.isNotBlank() && aa != t.albumArtist) { n = n.copy(albumArtist = aa); mark("artista dell'album") }
                 }
-                if (overwrite || t.albumMissing) {
+                if (mine?.album == null && (overwrite || t.albumMissing)) {
                     if (detail.title.isNotBlank() && detail.title != t.album) { n = n.copy(album = detail.title); mark("album") }
                 }
-                if (overwrite || t.artistMissing) {
+                if (mine?.artist == null && (overwrite || t.artistMissing)) {
                     // Senza un brano riconosciuto non si tocca l'artista già scritto, per non perdere gli ospiti.
                     val a = if (st.perTrack) c.artist
                     else remote?.artist?.ifBlank { null } ?: if (t.artistMissing) detail.artist else null
                     if (!a.isNullOrBlank() && a != t.artist) { n = n.copy(artist = a); mark("artista") }
                 }
-                if (overwrite || t.titleMissing) {
+                if (mine?.title == null && (overwrite || t.titleMissing)) {
                     val newTitle = if (st.perTrack) c.recordingTitle else remote?.title
                     if (!newTitle.isNullOrBlank() && newTitle != t.title) { n = n.copy(title = newTitle); mark("titolo") }
                 }
-                if (detail.year > 0 && (overwrite || t.year == 0) && detail.year != t.year) {
+                if (mine?.year == null && detail.year > 0 && (overwrite || t.year == 0) && detail.year != t.year) {
                     n = n.copy(year = detail.year); mark("anno")
                 }
-                if (coverFile != null) { n = n.copy(coverPath = coverFile.absolutePath); mark("copertina") }
+                if (coverFile != null && mine?.coverPath == null) { n = n.copy(coverPath = coverFile.absolutePath); mark("copertina") }
 
                 if (any) {
                     store.put(t.id, n)
