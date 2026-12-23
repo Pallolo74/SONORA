@@ -6,7 +6,7 @@ Paolo scrive in italiano, vuole risposte semplici in italiano. Il suo Chrome tra
 ## Come si lavora
 - Paolo raccoglie le idee ("prendi appunti") e chiede la versione quando è pronto. Non costruire prima che lo dica.
 - Repo: Pallolo74/SONORA, ramo `main` = ultima versione. Ogni push su `main` compila e aggiorna la Release `latest-apk`.
-- Link di installazione: https://github.com/Pallolo74/SONORA/releases/download/latest-apk/app-debug.apk (si installa sopra la versione precedente).
+- Link di installazione: https://github.com/Pallolo74/SONORA/releases/download/latest-apk/app-debug.apk (si installa sopra la versione precedente). Dal 23/12/2026 ogni versione ha anche una Release con il numero nel nome del file (`Sonora-7.3.apk`, tag `v7.3`); la pagina https://github.com/Pallolo74/SONORA/releases/latest mostra sempre l'ultima. Il numero si legge da `versionName` in `app/build.gradle.kts`.
 - Firma fissa: `app/sonora-debug.jks` (alias sonora, password android). Non cambiarla, altrimenti serve disinstallare.
 - Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.3 (16).
 - Workflow: `build-apk.yml` (compila e pubblica), `check-v7.yml` (solo compilazione su ramo v7), `release-v7.yml` (cron una tantum, già eseguito e disattivato). Per un push senza ricompilare usare `[skip ci]` nel messaggio.

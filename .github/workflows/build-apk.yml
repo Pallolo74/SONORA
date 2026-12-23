@@ -41,14 +41,28 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      # Pubblica l'APK come Release, con un link fisso da aprire anche dal telefono:
-      # https://github.com/<utente>/<repository>/releases/download/latest-apk/app-debug.apk
-      - name: Pubblica la Release
+      # Pubblica l'APK come Release.
+      # 1) Link fisso, sempre l'ultima compilazione (nome del file senza versione):
+      #    https://github.com/<utente>/<repository>/releases/download/latest-apk/app-debug.apk
+      # 2) Una Release per ogni versione, con il numero nel nome del file (Sonora-7.3.apk).
+      #    La pagina https://github.com/<utente>/<repository>/releases/latest mostra sempre l'ultima.
+      - name: Pubblica le Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VER=$(grep -m1 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          cp app/build/outputs/apk/debug/app-debug.apk "Sonora-${VER}.apk"
+
           gh release delete latest-apk --yes --cleanup-tag || true
           gh release create latest-apk app/build/outputs/apk/debug/app-debug.apk \
             --target "$GITHUB_SHA" \
+            --latest=false \
             --title "Sonora, ultima compilazione" \
             --notes "APK compilato automaticamente dal commit ${GITHUB_SHA::7}. Scarica app-debug.apk e installalo."
+
+          gh release delete "v${VER}" --yes --cleanup-tag || true
+          gh release create "v${VER}" "Sonora-${VER}.apk" \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "Sonora ${VER}" \
+            --notes "Versione ${VER}, compilata dal commit ${GITHUB_SHA::7}. Scarica Sonora-${VER}.apk e installalo sopra la versione precedente."
