@@ -128,6 +128,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var manualEdits by mutableIntStateOf(0); private set
 
+    /** Rilegge la libreria, per esempio dopo aver cambiato le cartelle da escludere. */
+    fun reloadLibrary() {
+        viewModelScope.launch { reloadNow() }
+    }
+
     /** Scelta esplicita dell'utente: le sue modifiche a mano non valgono più e si torna ai dati dei file. */
     fun forgetManualEdits() {
         viewModelScope.launch {

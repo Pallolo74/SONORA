@@ -8,6 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -785,7 +788,7 @@ fun ArtistDetailScreen(
 // ---------------------------------------------------------------- impostazioni
 
 @Composable
-fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onDismiss: () -> Unit) {
+fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onFoldersChanged: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val version = remember {
         try {
@@ -794,6 +797,17 @@ fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onDismiss: () -
         } catch (_: Exception) {
             "non disponibile"
         }
+    }
+    var showFolders by remember { mutableStateOf(false) }
+    var excludedCount by remember { mutableStateOf(Library.excluded(ctx).size) }
+    if (showFolders) {
+        FoldersDialog(
+            onDismiss = { changed ->
+                showFolders = false
+                excludedCount = Library.excluded(ctx).size
+                if (changed) onFoldersChanged()
+            },
+        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -818,6 +832,16 @@ fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onDismiss: () -
                     Switch(checked = images, onCheckedChange = { images = it; ArtistImages.setEnabled(ctx, it) })
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Cartelle della musica", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (excludedCount == 0) "Di default vengono lette tutte le cartelle con musica."
+                        else "Cartelle escluse: $excludedCount.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { showFolders = true }) { Text("Scegli le cartelle") }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Le tue modifiche a mano", style = MaterialTheme.typography.bodyLarge)
                     Text(
                         "Quello che scrivi a mano ha sempre la precedenza: né la ricerca online né Android lo cambiano. Brani con modifiche tue: $manualCount.",
@@ -839,5 +863,120 @@ fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onDismiss: () -
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
+    )
+}
+
+
+private data class FolderRow(val path: String, val name: String, val depth: Int, val count: Int, val expandable: Boolean)
+
+private fun folderRows(counts: Map<String, Int>, expanded: Set<String>): List<FolderRow> {
+    val out = ArrayList<FolderRow>()
+    fun walk(prefix: String, depth: Int) {
+        val names = counts.keys
+            .filter { it.startsWith(prefix) && it.length > prefix.length }
+            .map { it.substring(prefix.length).substringBefore('/') }
+            .distinct()
+            .sortedBy { it.lowercase() }
+        for (n in names) {
+            val p = "$prefix$n/"
+            val total = counts.filterKeys { it.startsWith(p) }.values.sum()
+            val sub = counts.keys.any { it.startsWith(p) && it.length > p.length }
+            out.add(FolderRow(p, n, depth, total, sub))
+            if (p in expanded) walk(p, depth + 1)
+        }
+    }
+    walk("", 0)
+    return out
+}
+
+/** Scelta delle cartelle da cui leggere la musica. Una cartella tolta esclude anche le sue sottocartelle. */
+@Composable
+fun FoldersDialog(onDismiss: (changed: Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    var counts by remember { mutableStateOf<Map<String, Int>?>(null) }
+    var excluded by remember { mutableStateOf(Library.excluded(ctx)) }
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    var changed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        counts = withContext(Dispatchers.IO) { Library.folders(ctx) }
+    }
+
+    fun update(next: Set<String>) {
+        excluded = next
+        Library.setExcluded(ctx, next)
+        changed = true
+    }
+
+    AlertDialog(
+        onDismissRequest = { onDismiss(changed) },
+        title = { Text("Cartelle della musica") },
+        text = {
+            val data = counts
+            if (data == null) {
+                Text("Sto cercando le cartelle…")
+            } else if (data.isEmpty()) {
+                Text("Non ho trovato cartelle con musica.")
+            } else {
+                val rows = remember(data, expanded) { folderRows(data, expanded) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Togli la spunta alle cartelle che non contengono musica, per esempio le note vocali di WhatsApp. I file restano dove sono, solo Sonora li ignora.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                        items(rows, key = { it.path }) { r ->
+                            val selfExcluded = r.path in excluded
+                            val covered = excluded.any { r.path.startsWith(it) }
+                            val ancestorExcluded = covered && !selfExcluded
+                            val partial = !covered && excluded.any { it.startsWith(r.path) }
+                            val state = when {
+                                covered -> ToggleableState.Off
+                                partial -> ToggleableState.Indeterminate
+                                else -> ToggleableState.On
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = (r.depth * 16).dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TriStateCheckbox(
+                                    state = state,
+                                    enabled = !ancestorExcluded,
+                                    onClick = {
+                                        if (selfExcluded) {
+                                            update(excluded - r.path)
+                                        } else {
+                                            update(excluded.filterNot { it.startsWith(r.path) }.toSet() + r.path)
+                                        }
+                                    },
+                                )
+                                Column(
+                                    Modifier.weight(1f).clickable(enabled = r.expandable) {
+                                        expanded = if (r.path in expanded) expanded - r.path else expanded + r.path
+                                    },
+                                ) {
+                                    Text(
+                                        (if (r.expandable) (if (r.path in expanded) "▾ " else "▸ ") else "") + r.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${r.count} brani",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onDismiss(changed) }) { Text("Fatto") } },
+        dismissButton = {
+            if (excluded.isNotEmpty()) TextButton(onClick = { update(emptySet()) }) { Text("Includi tutte") }
+        },
     )
 }

@@ -36,6 +36,36 @@ object Library {
             )
     }
 
+    private const val PREFS = "sonora"
+    private const val KEY_EXCLUDED = "excludedFolders"
+
+    /** Cartelle (e sottocartelle) escluse dalla libreria, come percorsi relativi che finiscono con "/". */
+    fun excluded(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(KEY_EXCLUDED, emptySet())?.toSet() ?: emptySet()
+
+    fun setExcluded(context: Context, folders: Set<String>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putStringSet(KEY_EXCLUDED, folders).apply()
+    }
+
+    /** Tutte le cartelle con audio musicale, anche quelle escluse, con il numero di brani di ciascuna. */
+    fun folders(context: Context): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0"
+        context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Audio.Media.RELATIVE_PATH),
+            selection, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val p = c.getString(0) ?: ""
+                if (p.isNotEmpty()) out[p] = (out[p] ?: 0) + 1
+            }
+        }
+        return out
+    }
+
     fun load(context: Context, store: MetadataStore): List<Track> {
         val out = ArrayList<Track>()
         val m = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -50,12 +80,16 @@ object Library {
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.ALBUM_ARTIST,
+            MediaStore.Audio.Media.RELATIVE_PATH,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0"
+        val skipFolders = excluded(context)
         val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         context.contentResolver.query(m, projection, selection, null, sort)?.use { c ->
             while (c.moveToNext()) {
+                val folder = c.getString(10) ?: ""
+                if (skipFolders.any { folder.startsWith(it) }) continue
                 val id = c.getLong(0)
                 var title = c.getString(1) ?: ""
                 var artist = c.getString(2) ?: ""

@@ -134,7 +134,7 @@ fun SonoraApp(vm: PlayerViewModel) {
         return
     }
 
-    if (showSettings) SettingsDialog(vm.manualEdits, { vm.forgetManualEdits() }) { showSettings = false }
+    if (showSettings) SettingsDialog(vm.manualEdits, { vm.forgetManualEdits() }, { vm.reloadLibrary() }) { showSettings = false }
 
     CompositionLocalProvider(LocalOpenSettings provides { showSettings = true }) {
     Scaffold(
