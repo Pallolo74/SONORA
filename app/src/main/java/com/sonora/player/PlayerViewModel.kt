@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.mutableStateMapOf
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -467,6 +468,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         val uris = chunk.mapNotNull { index[it.toString()]?.uri }
         pending = Pending.Write(chunk)
+        if (Build.VERSION.SDK_INT < 30) {
+            // Android 10: nessuna richiesta per file; basta il permesso di scrittura già concesso.
+            onIntentResult(true)
+            return
+        }
         try {
             intentToLaunch = MediaStore.createWriteRequest(getApplication<Application>().contentResolver, uris).intentSender
         } catch (_: Exception) {
@@ -622,6 +628,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Sposta nel cestino di Android i file dei brani indicati, dopo la conferma di Android. */
     fun deleteTracks(list: List<Track>) {
         if (list.isEmpty() || pending != null) return
+        if (Build.VERSION.SDK_INT < 30) {
+            // Android 10 non ha il cestino: i file vengono eliminati davvero.
+            viewModelScope.launch {
+                val resolver = getApplication<Application>().contentResolver
+                val deleted = withContext(Dispatchers.IO) {
+                    list.filter { t -> try { resolver.delete(t.uri, null, null) > 0 } catch (_: Exception) { false } }
+                }
+                if (deleted.isEmpty()) notice = "Impossibile eliminare i file" else afterTrash(deleted, permanent = true)
+            }
+            return
+        }
         pending = Pending.Trash(list)
         try {
             intentToLaunch = MediaStore.createTrashRequest(
@@ -635,7 +652,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun afterTrash(list: List<Track>) {
+    private suspend fun afterTrash(list: List<Track>, permanent: Boolean = false) {
         val ids = list.map { it.id }.toSet()
         controller?.let { c ->
             for (i in c.mediaItemCount - 1 downTo 0) {
@@ -649,7 +666,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             store.pruneCovers()
         }
         reloadNow()
-        notice = if (ids.size == 1) "Brano spostato nel cestino" else "${ids.size} brani spostati nel cestino"
+        notice = when {
+            permanent -> if (ids.size == 1) "Brano eliminato" else "${ids.size} brani eliminati"
+            ids.size == 1 -> "Brano spostato nel cestino"
+            else -> "${ids.size} brani spostati nel cestino"
+        }
     }
 
     // ---------- ricerca online ----------

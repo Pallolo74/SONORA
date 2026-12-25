@@ -8,7 +8,7 @@ Paolo scrive in italiano, vuole risposte semplici in italiano. Il suo Chrome tra
 - Repo: Pallolo74/SONORA, ramo `main` = ultima versione. Ogni push su `main` compila e aggiorna la Release `latest-apk`.
 - Link di installazione: https://github.com/Pallolo74/SONORA/releases/download/latest-apk/app-debug.apk (si installa sopra la versione precedente). Dal 23/12/2026 ogni versione ha anche una Release con il numero nel nome del file (`Sonora-7.3.apk`, tag `v7.3`); la pagina https://github.com/Pallolo74/SONORA/releases/latest mostra sempre l'ultima. Il numero si legge da `versionName` in `app/build.gradle.kts`.
 - Firma fissa: `app/sonora-debug.jks` (alias sonora, password android). Non cambiarla, altrimenti serve disinstallare.
-- Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.4 (17).
+- Versione in `app/build.gradle.kts` (versionName / versionCode). Oggi: 7.5 (18). minSdk 29 (Android 10, es. Huawei EMUI 12): su Android 10 niente richieste per file né cestino (si scrive e si elimina direttamente con WRITE_EXTERNAL_STORAGE e requestLegacyExternalStorage), e l'artista dell'album non si legge da MediaStore (colonna solo da Android 11).
 - Workflow: `build-apk.yml` (compila e pubblica), `check-v7.yml` (solo compilazione su ramo v7), `release-v7.yml` (cron una tantum, già eseguito e disattivato). Per un push senza ricompilare usare `[skip ci]` nel messaggio.
 - Usare `gh api` REST (GraphQL bloccato). L'host degli artifacts e quelli di iTunes/Deezer non sono raggiungibili dalla sandbox.
 - Prima di pubblicare: controllo parentesi dei file .kt e attesa dell'esito della compilazione su GitHub. Nulla è provato su telefono: dirlo sempre.

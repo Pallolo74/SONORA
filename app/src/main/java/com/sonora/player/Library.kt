@@ -1,6 +1,7 @@
 package com.sonora.player
 
 import android.content.Context
+import android.os.Build
 import android.provider.MediaStore
 import java.text.Normalizer
 
@@ -69,6 +70,7 @@ object Library {
     fun load(context: Context, store: MetadataStore): List<Track> {
         val out = ArrayList<Track>()
         val m = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val hasAlbumArtist = Build.VERSION.SDK_INT >= 30
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -79,7 +81,8 @@ object Library {
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DISPLAY_NAME,
-            MediaStore.Audio.Media.ALBUM_ARTIST,
+            // La colonna dell'artista dell'album esiste solo da Android 11: prima si deduce dai brani.
+            if (hasAlbumArtist) MediaStore.Audio.Media.ALBUM_ARTIST else MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.RELATIVE_PATH,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0"
@@ -108,7 +111,7 @@ object Library {
                 var artistMissing = artist.isBlank() || artist == UNKNOWN
                 var albumMissing = album.isBlank() || album == UNKNOWN
                 var cover: String? = null
-                var albumArtist: String? = c.getString(9)?.takeIf { it.isNotBlank() && it != UNKNOWN }
+                var albumArtist: String? = if (hasAlbumArtist) c.getString(9)?.takeIf { it.isNotBlank() && it != UNKNOWN } else null
 
                 var titleFromOverride = false
                 fun applyOv(o: MetadataStore.Override) {

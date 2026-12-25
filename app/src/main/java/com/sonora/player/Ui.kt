@@ -319,7 +319,11 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
         val chosen = filtered.filter { it.id in picked }
         ConfirmDeleteDialog(
             title = if (chosen.size == 1) "Eliminare il brano?" else "Eliminare ${chosen.size} brani?",
-            text = "I brani scelti vengono spostati nel cestino di Android, da cui puoi recuperarli per un certo periodo.",
+            text = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                "I brani scelti vengono spostati nel cestino di Android, da cui puoi recuperarli per un certo periodo."
+            } else {
+                "I brani scelti vengono eliminati dal telefono e non si possono recuperare."
+            },
             onConfirm = {
                 confirmDelete = false
                 selecting = false
@@ -665,7 +669,11 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
         val chosen = album.tracks.filter { it.id in picked }
         ConfirmDeleteDialog(
             title = if (chosen.size == 1) "Eliminare il brano?" else "Eliminare ${chosen.size} brani?",
-            text = "I brani scelti vengono spostati nel cestino di Android, da cui puoi recuperarli per un certo periodo.",
+            text = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                "I brani scelti vengono spostati nel cestino di Android, da cui puoi recuperarli per un certo periodo."
+            } else {
+                "I brani scelti vengono eliminati dal telefono e non si possono recuperare."
+            },
             onConfirm = {
                 confirmDelete = false
                 selecting = false

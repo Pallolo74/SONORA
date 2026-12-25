@@ -63,8 +63,12 @@ fun SonoraApp(vm: PlayerViewModel) {
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
     val toAsk = remember {
-        if (Build.VERSION.SDK_INT >= 33) arrayOf(audioPerm, Manifest.permission.POST_NOTIFICATIONS)
-        else arrayOf(audioPerm)
+        buildList {
+            add(audioPerm)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            // Android 10: per scrivere i tag ed eliminare i file serve questo permesso, non c'è la richiesta per singolo file.
+            if (Build.VERSION.SDK_INT == 29) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }.toTypedArray()
     }
 
     var granted by remember {

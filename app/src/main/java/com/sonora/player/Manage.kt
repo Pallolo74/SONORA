@@ -542,8 +542,12 @@ fun EditAlbumDialog(
     if (confirmDelete) {
         ConfirmDeleteDialog(
             title = "Eliminare l'album?",
-            text = "I ${album.tracks.size} brani di “${album.name}” vengono spostati nel cestino di Android, " +
-                "da cui puoi recuperarli per un certo periodo.",
+            text = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                "I ${album.tracks.size} brani di “${album.name}” vengono spostati nel cestino di Android, " +
+                    "da cui puoi recuperarli per un certo periodo."
+            } else {
+                "I ${album.tracks.size} brani di “${album.name}” vengono eliminati dal telefono e non si possono recuperare."
+            },
             onConfirm = { confirmDelete = false; onDelete() },
             onDismiss = { confirmDelete = false },
         )
@@ -624,7 +628,11 @@ fun EditTrackDialog(
     if (confirmDelete) {
         ConfirmDeleteDialog(
             title = "Eliminare il brano?",
-            text = "“${track.title}” viene spostato nel cestino di Android, da cui puoi recuperarlo per un certo periodo.",
+            text = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                "“${track.title}” viene spostato nel cestino di Android, da cui puoi recuperarlo per un certo periodo."
+            } else {
+                "“${track.title}” viene eliminato dal telefono e non si può recuperare."
+            },
             onConfirm = { confirmDelete = false; onDelete() },
             onDismiss = { confirmDelete = false },
         )
