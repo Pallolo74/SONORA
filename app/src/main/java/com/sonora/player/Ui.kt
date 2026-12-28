@@ -306,6 +306,9 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
                         checked = t.id in picked,
                     ) {
                         if (!selecting) {
+                            IconButton(onClick = { ShareHelper.share(ctx, listOf(t), t.title) }) {
+                                Icon(Icons.Filled.Share, contentDescription = "Condividi ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             IconButton(onClick = { editingTrack = t }) {
                                 Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -654,6 +657,9 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                             IconButton(onClick = { vm.startLookup(listOf(t), perTrack = true) }) {
                                 Icon(Icons.Filled.Search, contentDescription = "Cerca online le informazioni di ${t.title}", tint = MaterialTheme.colorScheme.primary)
                             }
+                        }
+                        IconButton(onClick = { ShareHelper.share(ctx, listOf(t), t.title) }) {
+                            Icon(Icons.Filled.Share, contentDescription = "Condividi ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { editingTrack = t }) {
                             Icon(Icons.Filled.Edit, contentDescription = "Modifica ${t.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
