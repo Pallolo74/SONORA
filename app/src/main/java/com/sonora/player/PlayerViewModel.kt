@@ -87,12 +87,165 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Dischi per cui l'utente ha scelto se ripeterli (true) oppure no (false). */
     val albumLoops = mutableStateMapOf<String, Boolean>()
 
+    // ---------- playlist ----------
+
+    var playlists by mutableStateOf<List<Playlist>>(emptyList()); private set
+
+    /** Brani in attesa di essere aggiunti a una playlist (apre la finestra di scelta). */
+    var addToPlaylistTracks by mutableStateOf<List<Track>?>(null)
+
+    private fun savePlaylists(list: List<Playlist>) {
+        playlists = list
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { PlaylistStore.save(ctx, list) }
+    }
+
+    private fun item(t: Track) = PlaylistItem(t.id, t.title, t.artist, t.durationMs)
+
+    fun createPlaylist(name: String, tracksToAdd: List<Track> = emptyList()): String {
+        val id = java.util.UUID.randomUUID().toString()
+        val n = name.trim().ifEmpty { "Nuova playlist" }
+        savePlaylists(playlists + Playlist(id, n, tracksToAdd.distinctBy { it.id }.map { item(it) }))
+        return id
+    }
+
+    fun renamePlaylist(id: String, name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        savePlaylists(playlists.map { if (it.id == id) it.copy(name = n) else it })
+    }
+
+    fun deletePlaylist(id: String) = savePlaylists(playlists.filter { it.id != id })
+
+    fun addToPlaylist(id: String, list: List<Track>) {
+        var added = 0
+        savePlaylists(
+            playlists.map { p ->
+                if (p.id != id) p else {
+                    val have = p.items.map { it.id }.toMutableSet()
+                    val extra = list.filter { have.add(it.id) }.map { item(it) }
+                    added = extra.size
+                    p.copy(items = p.items + extra)
+                }
+            },
+        )
+        val name = playlists.firstOrNull { it.id == id }?.name ?: ""
+        notice = if (added == 0) "Già presenti in «$name»" else if (added == 1) "Aggiunto a «$name»" else "Aggiunti $added brani a «$name»"
+    }
+
+    fun removeFromPlaylist(id: String, position: Int) {
+        savePlaylists(
+            playlists.map { p ->
+                if (p.id != id || position !in p.items.indices) p else p.copy(items = p.items.filterIndexed { i, _ -> i != position })
+            },
+        )
+    }
+
+    fun moveInPlaylist(id: String, from: Int, to: Int) {
+        savePlaylists(
+            playlists.map { p ->
+                if (p.id != id || from !in p.items.indices || to !in p.items.indices) p else {
+                    val l = p.items.toMutableList()
+                    l.add(to, l.removeAt(from))
+                    p.copy(items = l)
+                }
+            },
+        )
+    }
+
+    /** Per ogni voce della playlist, il brano della libreria (o null se non si trova più). */
+    fun resolvePlaylist(p: Playlist): List<Track?> = PlaylistStore.resolve(p, tracks, tracks.associateBy { it.id })
+
+    fun playPlaylist(p: Playlist, startIndex: Int, shuffleOn: Boolean) {
+        val found = resolvePlaylist(p)
+        val list = found.filterNotNull()
+        if (list.isEmpty()) {
+            notice = "Nessun brano trovato in questa playlist"
+            return
+        }
+        val c = controller
+        val start = if (startIndex in found.indices) found[startIndex]?.let { t -> list.indexOfFirst { it.id == t.id } } ?: 0 else 0
+        c?.shuffleModeEnabled = shuffleOn
+        playFrom(list, if (shuffleOn && startIndex < 0) 0 else start.coerceAtLeast(0))
+    }
+
+    fun exportPlaylist(p: Playlist, out: Uri) {
+        val ctx = getApplication<Application>()
+        val found = resolvePlaylist(p).filterNotNull()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val text = PlaylistStore.toM3u(ctx, p, found)
+                    ctx.contentResolver.openOutputStream(out)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            notice = if (ok) "Playlist esportata (${found.size} brani)" else "Esportazione non riuscita"
+        }
+    }
+
+    fun importPlaylist(uri: Uri, fileName: String) {
+        val ctx = getApplication<Application>()
+        val snapshot = tracks
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                try {
+                    val text = ctx.contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
+                    PlaylistStore.parseM3u(ctx, text, snapshot)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+            if (found.isEmpty()) {
+                notice = "Nessun brano riconosciuto nel file"
+            } else {
+                createPlaylist(fileName.substringBeforeLast('.').ifEmpty { "Playlist importata" }, found)
+                notice = "Playlist importata: ${found.size} brani"
+            }
+        }
+    }
+
+    // ---------- copia di sicurezza ----------
+
+    fun exportBackup(out: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    ctx.contentResolver.openOutputStream(out)?.use { Backup.export(ctx, it) } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            notice = if (ok) "Copia salvata" else "Salvataggio della copia non riuscito"
+        }
+    }
+
+    fun importBackup(input: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                try {
+                    ctx.contentResolver.openInputStream(input)?.use { Backup.import(ctx, it) } ?: "Non riesco a leggere il file"
+                } catch (e: Exception) {
+                    "Importazione non riuscita: ${e.message ?: "file non valido"}"
+                }
+            }
+            store.reload()
+            playlists = PlaylistStore.load(ctx)
+            reloadNow()
+            notice = "$msg. Chiudi e riapri l'app per applicare anche le impostazioni"
+        }
+    }
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
     }
 
     init {
         val ctx = getApplication<Application>()
+        playlists = PlaylistStore.load(ctx)
         prefs.all.forEach { (k, v) ->
             if (k.startsWith("loop:") && v is Boolean) albumLoops[k.removePrefix("loop:")] = v
         }

@@ -76,6 +76,15 @@ class MetadataStore(context: Context) {
         readFile(manualFile, manual)
     }
 
+    /** Rilegge i file dopo un'importazione. */
+    @Synchronized
+    fun reload() {
+        map.clear()
+        manual.clear()
+        readFile(file, map)
+        readFile(manualFile, manual)
+    }
+
     @Synchronized
     fun getManual(id: Long): Override? = manual[id]
 

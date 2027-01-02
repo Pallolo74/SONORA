@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -279,6 +280,7 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
                 onCancel = { selecting = false; picked = emptySet() },
                 onDelete = { confirmDelete = true },
                 onShare = { ShareHelper.share(ctx, filtered.filter { it.id in picked }) },
+                onAddToPlaylist = { vm.addToPlaylistTracks = filtered.filter { it.id in picked } },
             )
         }
         if (vm.pendingEdits > 0) {
@@ -354,6 +356,10 @@ fun SongsScreen(vm: PlayerViewModel, listState: LazyListState, query: String, on
             onShare = {
                 editingTrack = null
                 ShareHelper.share(ctx, listOf(t), t.title)
+            },
+            onAddToPlaylist = {
+                editingTrack = null
+                vm.addToPlaylistTracks = listOf(t)
             },
             onDismiss = { editingTrack = null },
         )
@@ -556,6 +562,9 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
             IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Torna indietro", modifier = Modifier.size(28.dp)) }
             Text("Album", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (!selecting) {
+                IconButton(onClick = { vm.addToPlaylistTracks = album.tracks }) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Aggiungi l'album a una playlist")
+                }
                 IconButton(onClick = { ShareHelper.share(ctx, album.tracks, if (album.unknown) "" else album.name) }) {
                     Icon(Icons.Filled.Share, contentDescription = "Condividi l'album")
                 }
@@ -574,6 +583,7 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
                 onCancel = { selecting = false; picked = emptySet() },
                 onDelete = { confirmDelete = true },
                 onShare = { ShareHelper.share(ctx, album.tracks.filter { it.id in picked }) },
+                onAddToPlaylist = { vm.addToPlaylistTracks = album.tracks.filter { it.id in picked } },
             )
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -725,6 +735,10 @@ fun AlbumDetailScreen(vm: PlayerViewModel, key: String, onRekey: (String) -> Uni
             onShare = {
                 editingTrack = null
                 ShareHelper.share(ctx, listOf(t), t.title)
+            },
+            onAddToPlaylist = {
+                editingTrack = null
+                vm.addToPlaylistTracks = listOf(t)
             },
             onDismiss = { editingTrack = null },
         )

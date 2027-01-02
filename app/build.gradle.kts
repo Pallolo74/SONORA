@@ -8,11 +8,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.sonora.player"
+        applicationId = "io.github.pallolo74.sonora"
         minSdk = 29
         targetSdk = 34
-        versionCode = 19
-        versionName = "7.6"
+        versionCode = 20
+        versionName = "8.0"
     }
 
     // Firma fissa: ogni APK compilato da GitHub può aggiornare quello già installato.

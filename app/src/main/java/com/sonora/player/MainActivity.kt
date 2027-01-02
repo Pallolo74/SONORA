@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -138,7 +139,7 @@ fun SonoraApp(vm: PlayerViewModel) {
         return
     }
 
-    if (showSettings) SettingsDialog(vm.manualEdits, { vm.forgetManualEdits() }, { vm.reloadLibrary() }) { showSettings = false }
+    if (showSettings) SettingsDialog(vm.manualEdits, { vm.forgetManualEdits() }, { vm.reloadLibrary() }, { vm.exportBackup(it) }, { vm.importBackup(it) }) { showSettings = false }
 
     CompositionLocalProvider(LocalOpenSettings provides { showSettings = true }) {
     Scaffold(
@@ -161,6 +162,12 @@ fun SonoraApp(vm: PlayerViewModel) {
                         label = { Text("Album") },
                     )
                     NavigationBarItem(
+                        selected = tab == 3,
+                        onClick = { tab = 3; openAlbum = null },
+                        icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
+                        label = { Text("Playlist") },
+                    )
+                    NavigationBarItem(
                         selected = tab == 2,
                         onClick = { tab = 2; openAlbum = null; openArtist = null },
                         icon = { Icon(Icons.Filled.Person, contentDescription = null) },
@@ -175,6 +182,7 @@ fun SonoraApp(vm: PlayerViewModel) {
             val artist = openArtist
             when {
                 tab == 0 -> SongsScreen(vm, songsState, songsQuery) { songsQuery = it }
+                tab == 3 -> PlaylistsScreen(vm)
                 album != null -> AlbumDetailScreen(vm, album, onRekey = { openAlbum = it }, onBack = { openAlbum = null })
                 tab == 1 -> AlbumsScreen(vm, albumsState, albumsQuery, { albumsQuery = it }) { openAlbum = it }
                 artist != null -> ArtistDetailScreen(

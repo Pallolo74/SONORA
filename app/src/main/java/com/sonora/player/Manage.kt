@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -158,6 +159,7 @@ fun SelectionBar(
     onCancel: () -> Unit,
     onDelete: () -> Unit,
     onShare: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -173,6 +175,11 @@ fun SelectionBar(
         if (onShare != null) {
             IconButton(onClick = onShare, enabled = count > 0) {
                 Icon(Icons.Filled.Share, contentDescription = "Condividi i brani scelti")
+            }
+        }
+        if (onAddToPlaylist != null) {
+            IconButton(onClick = onAddToPlaylist, enabled = count > 0) {
+                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Aggiungi a una playlist")
             }
         }
         TextButton(onClick = onCancel) { Text("Annulla") }
@@ -300,6 +307,7 @@ fun UseAsHost(vm: PlayerViewModel) {
 
 @Composable
 fun Overlays(vm: PlayerViewModel) {
+    AddToPlaylistDialog(vm)
     LookupHost(vm)
     UseAsHost(vm)
     val progress = vm.writeProgress
@@ -561,6 +569,7 @@ fun EditTrackDialog(
     onDelete: () -> Unit,
     onUseAs: () -> Unit,
     onShare: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -608,6 +617,7 @@ fun EditTrackDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = onAddToPlaylist) { Text("Aggiungi a una playlist…") }
                 TextButton(onClick = onShare) { Text("Condividi il brano…") }
                 TextButton(onClick = onUseAs) { Text("Usa come suoneria o sveglia…") }
                 TextButton(
@@ -796,8 +806,21 @@ fun ArtistDetailScreen(
 // ---------------------------------------------------------------- impostazioni
 
 @Composable
-fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onFoldersChanged: () -> Unit, onDismiss: () -> Unit) {
+fun SettingsDialog(
+    manualCount: Int,
+    onForgetManual: () -> Unit,
+    onFoldersChanged: () -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val ctx = LocalContext.current
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportBackup(uri)
+    }
     val version = remember {
         try {
             val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
@@ -848,6 +871,18 @@ fun SettingsDialog(manualCount: Int, onForgetManual: () -> Unit, onFoldersChange
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = { showFolders = true }) { Text("Scegli le cartelle") }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Copia di sicurezza", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Salva in un file le tue modifiche a mano, le copertine, le playlist e le impostazioni, oppure rimettile da un file salvato.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { exportLauncher.launch("Sonora-copia.zip") }) { Text("Salva la copia") }
+                        TextButton(onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) { Text("Ripristina") }
+                    }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Le tue modifiche a mano", style = MaterialTheme.typography.bodyLarge)
